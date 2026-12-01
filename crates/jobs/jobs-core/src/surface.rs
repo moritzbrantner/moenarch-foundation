@@ -370,9 +370,7 @@ fn manifest_value(operation: &str, request: ManifestRequest) -> Result<serde_jso
             .map_err(|error| invalid_request(operation, error.to_string()))?;
     }
     let spec = build_spec(operation, request.spec)?;
-    let timestamp = chrono::DateTime::parse_from_rfc3339("1970-01-01T00:00:00Z")
-        .expect("valid timestamp")
-        .with_timezone(&chrono::Utc);
+    let timestamp = jiff::Timestamp::UNIX_EPOCH;
     let snapshot = JobSnapshot {
         metadata: spec.metadata.clone(),
         spec,
@@ -635,7 +633,8 @@ mod tests {
         assert_eq!(response.value["artifactCount"], 1);
         assert_eq!(
             response.value["manifest"]["createdAt"],
-            "1970-01-01T00:00:00+00:00"
+            // RFC 3339 UTC; the chrono-based 0.1 line wrote `+00:00`.
+            "1970-01-01T00:00:00Z"
         );
     }
 

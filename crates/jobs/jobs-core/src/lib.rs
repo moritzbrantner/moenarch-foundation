@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 pub use runtime_core::ArtifactId;
 use runtime_core::{CancellationToken as RuntimeCancellationToken, Diagnostic, OperationId};
 use serde::{Deserialize, Serialize};
@@ -306,12 +306,12 @@ impl JobManifest {
             diagnostics: Vec::new(),
             artifacts,
             metadata,
-            created_at: Some(snapshot.created_at.to_rfc3339()),
+            created_at: Some(snapshot.created_at.to_string()),
             updated_at: snapshot
                 .finished_at
                 .or(snapshot.started_at)
-                .map(|timestamp| timestamp.to_rfc3339())
-                .or_else(|| Some(snapshot.created_at.to_rfc3339())),
+                .map(|timestamp| timestamp.to_string())
+                .or_else(|| Some(snapshot.created_at.to_string())),
         }
     }
 }
@@ -378,7 +378,7 @@ pub enum JobLogLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobLogEntry {
     /// Timestamp for the entry.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Entry severity.
     pub level: JobLogLevel,
     /// Log message.
@@ -395,7 +395,7 @@ impl JobLogEntry {
             ));
         }
         Ok(Self {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             level,
             message,
         })
@@ -529,7 +529,7 @@ pub struct JobEvent {
     /// Monotonic tracker-local sequence number.
     pub sequence: u64,
     /// Event timestamp.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Event payload.
     pub kind: JobEventKind,
 }
@@ -558,11 +558,11 @@ pub struct JobSnapshot {
     /// Artifact records produced by this job.
     pub artifacts: Vec<JobArtifact>,
     /// Job creation timestamp.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Job start timestamp.
-    pub started_at: Option<DateTime<Utc>>,
+    pub started_at: Option<Timestamp>,
     /// Terminal timestamp.
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<Timestamp>,
     /// Failure details when status is failed.
     pub failure: Option<JobFailure>,
     /// Mutable caller-defined metadata.
@@ -636,7 +636,7 @@ impl JobTracker {
         }
 
         let token = CancellationToken::new();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let snapshot = JobSnapshot {
             metadata: spec.metadata.clone(),
             spec: spec.clone(),
@@ -834,7 +834,7 @@ impl JobTrackerInner {
         JobEvent {
             job_id,
             sequence: self.next_sequence,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             kind,
         }
     }
@@ -1082,7 +1082,7 @@ impl JobJoinHandle {
 fn apply_event(
     snapshot: &mut JobSnapshot,
     kind: &JobEventKind,
-    timestamp: DateTime<Utc>,
+    timestamp: Timestamp,
 ) -> Result<()> {
     match kind {
         JobEventKind::StatusChanged { status, message } => {
@@ -1207,6 +1207,33 @@ mod tests {
     use std::sync::{Arc, Barrier};
 
     use super::*;
+
+    /// Timestamps written by the chrono-based 0.1 line (RFC 3339 UTC with
+    /// `Z` and 0, 3, 6 or 9 fractional digits) must keep deserializing.
+    #[test]
+    fn chrono_era_timestamps_still_deserialize() {
+        for (text, nanos) in [
+            ("2026-12-01T12:34:56Z", 0),
+            ("2026-12-01T12:34:56.123Z", 123_000_000),
+            ("2026-12-01T12:34:56.123456Z", 123_456_000),
+            ("2026-12-01T12:34:56.123456789Z", 123_456_789),
+        ] {
+            let entry: JobLogEntry = serde_json::from_value(serde_json::json!({
+                "timestamp": text,
+                "level": "info",
+                "message": "fixture",
+            }))
+            .unwrap_or_else(|error| panic!("{text}: {error}"));
+            assert_eq!(entry.timestamp.as_second(), 1_796_128_496, "{text}");
+            assert_eq!(entry.timestamp.subsec_nanosecond(), nanos, "{text}");
+
+            // jiff writes minimal fractional digits; the result still parses
+            // back to the same instant.
+            let written = serde_json::to_value(&entry).expect("serialize");
+            let reread: JobLogEntry = serde_json::from_value(written).expect("reread");
+            assert_eq!(reread.timestamp, entry.timestamp, "{text}");
+        }
+    }
 
     #[test]
     fn cancellation_token_maps_cancelled_state_to_job_error() {
