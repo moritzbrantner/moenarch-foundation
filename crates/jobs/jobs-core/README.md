@@ -60,6 +60,20 @@ fn main() -> Result<()> {
 }
 ```
 
+## Timestamps
+
+Timestamps (`JobLogEntry::timestamp`, `JobEvent::timestamp`,
+`JobSnapshot::{created_at, started_at, finished_at}`) are `jiff::Timestamp`
+values and serialize as RFC 3339 UTC strings. The chrono-based 0.1 line used
+`chrono::DateTime<Utc>`. Moving to jiff is a breaking API change, so the next
+release of this crate is 0.2.0.
+
+- Reading: timestamps written by 0.1 (`…Z` with 0, 3, 6 or 9 fractional
+  digits) still deserialize.
+- Writing: new timestamps use jiff's minimal fractional digits (for example
+  `.5Z` instead of `.500Z`). `JobManifest` timestamps end in `Z` instead of
+  `+00:00`. Both remain valid RFC 3339.
+
 ## Related crates
 
 - `video-analysis-core`
