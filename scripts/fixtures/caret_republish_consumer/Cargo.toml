@@ -1,0 +1,15 @@
+[package]
+name = "caret-republish-candidate-consumer"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+moenarch-vector-analysis-core = "=0.2.1"
+moenarch-math-linear = "=0.2.1"
+moenarch-math-sparse-data = "=0.2.1"
+moenarch-vector-analysis-index = "=0.2.1"
+# The =0.2.2 group that published 0.2.0 of the four crates could not join.
+moenarch-model-runtime = "=0.2.0"

@@ -21,6 +21,10 @@ from check_release_plan import (
     RUNTIME_ONNX_0_1_2_CONSUMER_CHECKS,
     RUNTIME_ONNX_0_1_2_ISSUE,
     RUNTIME_ONNX_0_1_2_PATH,
+    CARET_REPUBLISH,
+    CARET_REPUBLISH_CONSUMER_CHECKS,
+    CARET_REPUBLISH_ISSUE,
+    CARET_REPUBLISH_PATH,
     JOBS_CORE_0_2,
     JOBS_CORE_0_2_CONSUMER_CHECKS,
     JOBS_CORE_0_2_ISSUE,
@@ -736,6 +740,61 @@ class JobsCoreBreakingReleaseTests(unittest.TestCase):
         self.manifest["issue"] = VECTOR_INDEX_HNSW_ISSUE
         errors = self.errors(self.manifest)
         self.assertTrue(any("issue 171" in error for error in errors), errors)
+
+    def test_missing_consumer_gate_is_rejected(self) -> None:
+        self.manifest["required_consumer_checks"] = []
+        errors = self.errors(self.manifest)
+        self.assertTrue(any("consumer checks" in error for error in errors), errors)
+
+
+class CaretRepublishReleaseTests(unittest.TestCase):
+    """The issue #173 contract validates against the live workspace."""
+
+    def setUp(self) -> None:
+        self.ownership = load_json(OWNERSHIP_PATH)
+        self.metadata = cargo_metadata()
+        gate = tomllib.loads((ROOT / "release-gate.toml").read_text(encoding="utf-8"))
+        self.manifest = candidate_manifest(
+            self.ownership,
+            self.metadata,
+            CARET_REPUBLISH,
+            issue=CARET_REPUBLISH_ISSUE,
+            required_checks=list(gate["verification"]["commands"]),
+            required_consumer_checks=list(CARET_REPUBLISH_CONSUMER_CHECKS),
+        )
+
+    def errors(self, manifest: dict) -> list[str]:
+        return validate_release_manifest(
+            manifest, self.ownership, self.metadata, Path(CARET_REPUBLISH_PATH)
+        )
+
+    def test_exact_release_matches_live_workspace(self) -> None:
+        self.assertEqual(self.errors(self.manifest), [])
+
+    def test_republished_crates_require_runtime_core_by_caret_range(self) -> None:
+        names = {name for name, _version in CARET_REPUBLISH}
+        for package in self.metadata["packages"]:
+            if package["name"] not in names:
+                continue
+            runtime_core = next(
+                dependency
+                for dependency in package["dependencies"]
+                if dependency["name"] == "moenarch-runtime-core"
+            )
+            self.assertEqual(runtime_core["req"], "^0.2", package["name"])
+
+    def test_consumer_fixture_pins_the_exact_candidates_beside_model_runtime(self) -> None:
+        fixture = ROOT / "scripts/fixtures/caret_republish_consumer"
+        manifest = tomllib.loads((fixture / "Cargo.toml").read_text(encoding="utf-8"))
+        dependencies = manifest["dependencies"]
+        for name, version in CARET_REPUBLISH:
+            self.assertEqual(dependencies[name], f"={version}")
+        self.assertEqual(dependencies["moenarch-model-runtime"], "=0.2.0")
+
+    def test_wrong_issue_is_rejected(self) -> None:
+        self.manifest["issue"] = VECTOR_INDEX_HNSW_ISSUE
+        errors = self.errors(self.manifest)
+        self.assertTrue(any("issue 173" in error for error in errors), errors)
 
     def test_missing_consumer_gate_is_rejected(self) -> None:
         self.manifest["required_consumer_checks"] = []

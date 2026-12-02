@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "moenarch-math-linear"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "faer",
@@ -1868,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "moenarch-math-sparse-data"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "moenarch-math-linear",
