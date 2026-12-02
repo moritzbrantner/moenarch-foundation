@@ -1,0 +1,89 @@
+schema_version = 1
+repository = "moritzbrantner/moenarch-foundation"
+issue = 173
+source_sha = "d82edc1af187a3420032c9497b6199b9374ecd2a"
+registry = "crates.io"
+dependency_order = [
+  "moenarch-vector-analysis-core",
+  "moenarch-math-linear",
+  "moenarch-math-sparse-data",
+  "moenarch-vector-analysis-index",
+]
+expected_tags = [
+  "moenarch-vector-analysis-core-v0.2.1",
+  "moenarch-math-linear-v0.2.1",
+  "moenarch-math-sparse-data-v0.2.1",
+  "moenarch-vector-analysis-index-v0.2.1",
+]
+required_checks = [
+  "cargo metadata --locked --format-version 1 --no-deps",
+  "python3 scripts/check_repository_boundaries.py --check",
+  "python3 scripts/check_release_plan.py --check docs/repository-split/release-plan.json",
+  "python3 -m unittest discover -s scripts -p 'test_*.py'",
+  "cargo fmt --all -- --check",
+  "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+  "cargo test --locked --workspace --all-features",
+  "cargo test --locked --workspace --no-default-features",
+  "cargo doc --locked --workspace --no-deps",
+  "python3 scripts/check_release_plan.py --package-all docs/repository-split/release-plan.json",
+  "python3 scripts/check_numerical_package_tests.py",
+]
+required_consumer_checks = [
+  "bash scripts/check_caret_republish_candidate_consumer.sh",
+  "cargo package -p moenarch-vector-analysis-core --locked --list",
+  "cargo package -p moenarch-math-linear --locked --list",
+  "cargo package -p moenarch-math-sparse-data --locked --list",
+  "cargo package -p moenarch-vector-analysis-index --locked --list",
+]
+
+[[packages]]
+name = "moenarch-vector-analysis-core"
+version = "0.2.1"
+owner = "moritzbrantner/moenarch-foundation"
+manifest_path = "crates/vector/vector-analysis-core/Cargo.toml"
+dependencies = ["moenarch-media-core", "moenarch-numbers-core", "moenarch-runtime-core"]
+tag = "moenarch-vector-analysis-core-v0.2.1"
+
+[[packages]]
+name = "moenarch-math-linear"
+version = "0.2.1"
+owner = "moritzbrantner/moenarch-foundation"
+manifest_path = "crates/math/math-linear/Cargo.toml"
+dependencies = ["moenarch-media-core", "moenarch-numbers-core", "moenarch-runtime-core", "moenarch-tensor-data", "moenarch-vector-analysis-core"]
+tag = "moenarch-math-linear-v0.2.1"
+
+[[packages]]
+name = "moenarch-math-sparse-data"
+version = "0.2.1"
+owner = "moritzbrantner/moenarch-foundation"
+manifest_path = "crates/math/math-sparse-data/Cargo.toml"
+dependencies = ["moenarch-math-linear", "moenarch-media-core", "moenarch-numbers-core", "moenarch-runtime-core", "moenarch-vector-analysis-core"]
+tag = "moenarch-math-sparse-data-v0.2.1"
+
+[[packages]]
+name = "moenarch-vector-analysis-index"
+version = "0.2.1"
+owner = "moritzbrantner/moenarch-foundation"
+manifest_path = "crates/vector/vector-analysis-index/Cargo.toml"
+dependencies = ["moenarch-media-core", "moenarch-runtime-core", "moenarch-vector-analysis-core"]
+tag = "moenarch-vector-analysis-index-v0.2.1"
+
+[[github_releases]]
+tag = "moenarch-vector-analysis-core-v0.2.1"
+title = "Release moenarch-vector-analysis-core 0.2.1"
+notes = "Republish with caret in-repo requirements (runtime-core 0.2 etc.) so it resolves beside the runtime-core 0.2.2 group."
+
+[[github_releases]]
+tag = "moenarch-math-linear-v0.2.1"
+title = "Release moenarch-math-linear 0.2.1"
+notes = "Republish with caret in-repo requirements so it resolves beside the runtime-core 0.2.2 group."
+
+[[github_releases]]
+tag = "moenarch-math-sparse-data-v0.2.1"
+title = "Release moenarch-math-sparse-data 0.2.1"
+notes = "Republish with caret in-repo requirements so it resolves beside the runtime-core 0.2.2 group."
+
+[[github_releases]]
+tag = "moenarch-vector-analysis-index-v0.2.1"
+title = "Release moenarch-vector-analysis-index 0.2.1"
+notes = "Adds the optional hnsw feature (#158) and caret in-repo requirements so it resolves beside the runtime-core 0.2.2 group."

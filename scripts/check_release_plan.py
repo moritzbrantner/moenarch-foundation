@@ -163,6 +163,23 @@ JOBS_CORE_0_2_CONSUMER_CHECKS = [
     "bash scripts/check_jobs_core_0_2_candidate_consumer.sh",
     *[f"cargo package -p {name} --locked --list" for name, _version in JOBS_CORE_0_2],
 ]
+# Issue #173: republish the four crates whose published 0.2.0 pins
+# runtime-core =0.2.1 at 0.2.1 with caret in-repo requirements, so consumers
+# can combine them with the =0.2.2 group (model-runtime 0.2.0 etc.).
+# Supersedes the unpublished issue #160 contract for vector core/index.
+CARET_REPUBLISH_ISSUE = 173
+CARET_REPUBLISH = [
+    ("moenarch-vector-analysis-core", "0.2.1"),
+    ("moenarch-math-linear", "0.2.1"),
+    ("moenarch-math-sparse-data", "0.2.1"),
+    ("moenarch-vector-analysis-index", "0.2.1"),
+]
+CARET_REPUBLISH_PATH = "releases/foundation-caret-republish.toml"
+CARET_REPUBLISH_VERSIONS = dict(CARET_REPUBLISH)
+CARET_REPUBLISH_CONSUMER_CHECKS = [
+    "bash scripts/check_caret_republish_candidate_consumer.sh",
+    *[f"cargo package -p {name} --locked --list" for name, _version in CARET_REPUBLISH],
+]
 AUTHORIZED_WAVE_VERSIONS = (
     FOUNDATION_WAVE_1_VERSIONS,
     FOUNDATION_WAVE_2_VERSIONS,
@@ -172,6 +189,7 @@ AUTHORIZED_WAVE_VERSIONS = (
     NWX_438_REGISTRY_VERSIONS,
     VECTOR_INDEX_HNSW_VERSIONS,
     JOBS_CORE_0_2_VERSIONS,
+    CARET_REPUBLISH_VERSIONS,
 )
 
 
@@ -595,6 +613,23 @@ def validate_release_manifest(
             errors.append(
                 "jobs-core 0.2 release consumer checks do not match its release contract"
             )
+    elif relative_path == CARET_REPUBLISH_PATH:
+        expected_order = [name for name, _ in CARET_REPUBLISH]
+        if manifest.get("issue") != CARET_REPUBLISH_ISSUE:
+            errors.append(
+                f"caret republish must bind destination issue {CARET_REPUBLISH_ISSUE}"
+            )
+        if manifest.get("dependency_order") != expected_order:
+            errors.append("caret republish package order does not match its release contract")
+        actual_versions = {
+            package.get("name"): package.get("version")
+            for package in manifest.get("packages", [])
+            if isinstance(package, dict)
+        }
+        if actual_versions != CARET_REPUBLISH_VERSIONS:
+            errors.append("caret republish package versions do not match its release contract")
+        if manifest.get("required_consumer_checks") != CARET_REPUBLISH_CONSUMER_CHECKS:
+            errors.append("caret republish consumer checks do not match its release contract")
     try:
         _packages, _releases, prerequisites = validate_manifest(
             root, manifest, metadata, ownership
