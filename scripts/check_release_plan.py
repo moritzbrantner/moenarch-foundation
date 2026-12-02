@@ -151,6 +151,18 @@ VECTOR_INDEX_HNSW_CONSUMER_CHECKS = [
         for name, _version in VECTOR_INDEX_HNSW
     ],
 ]
+# Issue #171: jobs-core 0.2.0 replaces chrono (RUSTSEC-2026-0543, unmaintained)
+# with jiff::Timestamp in its public job/log/event structs, a breaking change.
+# It is the first release under caret ^major.minor in-repo requirements, so it
+# ships `moenarch-runtime-core = "0.2"`. No published crate depends on it.
+JOBS_CORE_0_2_ISSUE = 171
+JOBS_CORE_0_2 = [("moenarch-jobs-core", "0.2.0")]
+JOBS_CORE_0_2_PATH = "releases/jobs-core-0.2.0.toml"
+JOBS_CORE_0_2_VERSIONS = dict(JOBS_CORE_0_2)
+JOBS_CORE_0_2_CONSUMER_CHECKS = [
+    "bash scripts/check_jobs_core_0_2_candidate_consumer.sh",
+    *[f"cargo package -p {name} --locked --list" for name, _version in JOBS_CORE_0_2],
+]
 AUTHORIZED_WAVE_VERSIONS = (
     FOUNDATION_WAVE_1_VERSIONS,
     FOUNDATION_WAVE_2_VERSIONS,
@@ -159,6 +171,7 @@ AUTHORIZED_WAVE_VERSIONS = (
     RUNTIME_ONNX_0_1_2_VERSIONS,
     NWX_438_REGISTRY_VERSIONS,
     VECTOR_INDEX_HNSW_VERSIONS,
+    JOBS_CORE_0_2_VERSIONS,
 )
 
 
@@ -560,6 +573,27 @@ def validate_release_manifest(
         if manifest.get("required_consumer_checks") != VECTOR_INDEX_HNSW_CONSUMER_CHECKS:
             errors.append(
                 "vector-analysis-index hnsw release consumer checks do not match its release contract"
+            )
+    elif relative_path == JOBS_CORE_0_2_PATH:
+        expected_order = [name for name, _ in JOBS_CORE_0_2]
+        if manifest.get("issue") != JOBS_CORE_0_2_ISSUE:
+            errors.append(
+                f"jobs-core 0.2 release must bind destination issue {JOBS_CORE_0_2_ISSUE}"
+            )
+        if manifest.get("dependency_order") != expected_order:
+            errors.append("jobs-core 0.2 release package order does not match its release contract")
+        actual_versions = {
+            package.get("name"): package.get("version")
+            for package in manifest.get("packages", [])
+            if isinstance(package, dict)
+        }
+        if actual_versions != JOBS_CORE_0_2_VERSIONS:
+            errors.append(
+                "jobs-core 0.2 release package versions do not match its release contract"
+            )
+        if manifest.get("required_consumer_checks") != JOBS_CORE_0_2_CONSUMER_CHECKS:
+            errors.append(
+                "jobs-core 0.2 release consumer checks do not match its release contract"
             )
     try:
         _packages, _releases, prerequisites = validate_manifest(

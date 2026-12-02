@@ -21,6 +21,10 @@ from check_release_plan import (
     RUNTIME_ONNX_0_1_2_CONSUMER_CHECKS,
     RUNTIME_ONNX_0_1_2_ISSUE,
     RUNTIME_ONNX_0_1_2_PATH,
+    JOBS_CORE_0_2,
+    JOBS_CORE_0_2_CONSUMER_CHECKS,
+    JOBS_CORE_0_2_ISSUE,
+    JOBS_CORE_0_2_PATH,
     VECTOR_INDEX_HNSW,
     VECTOR_INDEX_HNSW_CONSUMER_CHECKS,
     VECTOR_INDEX_HNSW_ISSUE,
@@ -46,8 +50,9 @@ def historical_workspace(metadata: dict, versions: dict[str, str], root: Path) -
     """Mirror workspace package manifests under ``root`` at historical versions.
 
     Only the fields the release-manifest validator reads are reproduced: each
-    package's ``[package].version``, its manifest location, and the exact
-    ``=version`` requirements of internal path dependencies.
+    package's ``[package].version``, its manifest location, and the
+    requirements of internal path dependencies (exact ``=version`` or caret
+    ``^major.minor``) at those historical versions.
     """
 
     metadata = copy.deepcopy(metadata)
@@ -72,8 +77,12 @@ def historical_workspace(metadata: dict, versions: dict[str, str], root: Path) -
             if path is None or Path(path).resolve() not in moved:
                 continue
             dependency["path"] = str(moved[Path(path).resolve()])
-            if str(dependency.get("req", "")).startswith("="):
-                dependency["req"] = f"={fixture_versions[dependency['name']]}"
+            requirement = str(dependency.get("req", ""))
+            historical = fixture_versions[dependency["name"]]
+            if requirement.startswith("="):
+                dependency["req"] = f"={historical}"
+            elif requirement.startswith("^"):
+                dependency["req"] = "^" + ".".join(historical.split(".")[:2])
     shutil.copyfile(live_root / "release-gate.toml", root / "release-gate.toml")
     # Historical manifests validate against a minimal workspace root.
     (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
@@ -671,6 +680,62 @@ class VectorIndexHnswReleaseTests(unittest.TestCase):
         self.manifest["expected_tags"] = self.manifest["expected_tags"][1:]
         errors = self.errors(self.manifest)
         self.assertTrue(any("versions" in error for error in errors), errors)
+
+    def test_missing_consumer_gate_is_rejected(self) -> None:
+        self.manifest["required_consumer_checks"] = []
+        errors = self.errors(self.manifest)
+        self.assertTrue(any("consumer checks" in error for error in errors), errors)
+
+
+class JobsCoreBreakingReleaseTests(unittest.TestCase):
+    """The issue #171 contract validates against the live workspace."""
+
+    def setUp(self) -> None:
+        self.ownership = load_json(OWNERSHIP_PATH)
+        self.metadata = cargo_metadata()
+        gate = tomllib.loads((ROOT / "release-gate.toml").read_text(encoding="utf-8"))
+        self.manifest = candidate_manifest(
+            self.ownership,
+            self.metadata,
+            JOBS_CORE_0_2,
+            issue=JOBS_CORE_0_2_ISSUE,
+            required_checks=list(gate["verification"]["commands"]),
+            required_consumer_checks=list(JOBS_CORE_0_2_CONSUMER_CHECKS),
+        )
+
+    def errors(self, manifest: dict) -> list[str]:
+        return validate_release_manifest(
+            manifest, self.ownership, self.metadata, Path(JOBS_CORE_0_2_PATH)
+        )
+
+    def test_exact_release_matches_live_workspace(self) -> None:
+        self.assertEqual(self.errors(self.manifest), [])
+
+    def test_jobs_core_requires_runtime_core_by_caret_range(self) -> None:
+        jobs_core = next(
+            package
+            for package in self.metadata["packages"]
+            if package["name"] == "moenarch-jobs-core"
+        )
+        runtime_core = next(
+            dependency
+            for dependency in jobs_core["dependencies"]
+            if dependency["name"] == "moenarch-runtime-core"
+        )
+        self.assertEqual(runtime_core["req"], "^0.2")
+        dependency_names = {dependency["name"] for dependency in jobs_core["dependencies"]}
+        self.assertIn("jiff", dependency_names)
+        self.assertNotIn("chrono", dependency_names)
+
+    def test_consumer_fixture_pins_the_exact_candidate(self) -> None:
+        fixture = ROOT / "scripts/fixtures/jobs_core_0_2_consumer"
+        manifest = tomllib.loads((fixture / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["dependencies"]["moenarch-jobs-core"], "=0.2.0")
+
+    def test_wrong_issue_is_rejected(self) -> None:
+        self.manifest["issue"] = VECTOR_INDEX_HNSW_ISSUE
+        errors = self.errors(self.manifest)
+        self.assertTrue(any("issue 171" in error for error in errors), errors)
 
     def test_missing_consumer_gate_is_rejected(self) -> None:
         self.manifest["required_consumer_checks"] = []
