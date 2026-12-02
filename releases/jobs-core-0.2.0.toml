@@ -1,0 +1,41 @@
+schema_version = 1
+repository = "moritzbrantner/moenarch-foundation"
+issue = 171
+source_sha = "1fa0b1b2111f5bce47ae4b18c3912fb44aa0f549"
+registry = "crates.io"
+dependency_order = [
+  "moenarch-jobs-core",
+]
+expected_tags = [
+  "moenarch-jobs-core-v0.2.0",
+]
+required_checks = [
+  "cargo metadata --locked --format-version 1 --no-deps",
+  "python3 scripts/check_repository_boundaries.py --check",
+  "python3 scripts/check_release_plan.py --check docs/repository-split/release-plan.json",
+  "python3 -m unittest discover -s scripts -p 'test_*.py'",
+  "cargo fmt --all -- --check",
+  "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+  "cargo test --locked --workspace --all-features",
+  "cargo test --locked --workspace --no-default-features",
+  "cargo doc --locked --workspace --no-deps",
+  "python3 scripts/check_release_plan.py --package-all docs/repository-split/release-plan.json",
+  "python3 scripts/check_numerical_package_tests.py",
+]
+required_consumer_checks = [
+  "bash scripts/check_jobs_core_0_2_candidate_consumer.sh",
+  "cargo package -p moenarch-jobs-core --locked --list",
+]
+
+[[packages]]
+name = "moenarch-jobs-core"
+version = "0.2.0"
+owner = "moritzbrantner/moenarch-foundation"
+manifest_path = "crates/jobs/jobs-core/Cargo.toml"
+dependencies = ["moenarch-runtime-core"]
+tag = "moenarch-jobs-core-v0.2.0"
+
+[[github_releases]]
+tag = "moenarch-jobs-core-v0.2.0"
+title = "Release moenarch-jobs-core 0.2.0"
+notes = "Breaking: public timestamps (JobLogEntry, JobEvent, JobSnapshot) are jiff::Timestamp instead of chrono::DateTime<Utc> (chrono is unmaintained, RUSTSEC-2026-0543). Serialized timestamps stay RFC 3339 UTC; chrono-era strings still deserialize, new values use minimal fractional digits and JobManifest timestamps end in Z. Requires moenarch-runtime-core by caret range 0.2."
