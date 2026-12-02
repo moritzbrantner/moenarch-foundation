@@ -171,6 +171,18 @@ recorded source ancestor or combine source and manifest. If either SHA changes,
 stop and prepare a new source commit followed by a manifest-only control commit,
 then update the issue authorization and rerun verification before any effect.
 
+## In-repo dependency requirements
+
+Since issue #171 (owner decision 2026-12-01), published packages require their
+in-repo siblings with caret `^major.minor` ranges (for example
+`moenarch-runtime-core = "0.2"`), not exact `=X.Y.Z` pins, so Cargo can unify
+one version of each sibling across consumers; `Cargo.lock` still pins the exact
+build. The publisher rejects any other requirement on an in-repo path
+dependency. Dependencies hidden behind a workspace `[patch]` keep their exact
+`=version` rule so publication can prove the registry has that version.
+Historical release contracts (issue #17 and earlier waves) describe the exact
+pins that were in force when they published.
+
 ## Publisher guarantees
 
 Before its first publishing effect, the hook validates the clean checkout,
