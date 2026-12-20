@@ -18523,6 +18523,63 @@
         "status": "definition-unknown",
         "comparable": false
       }
+    },
+    {
+      "commit": "c69c92428eb71ebcb173ba0b58fb148f13c10c04",
+      "timestamp": "2026-12-20T23:26:26.000Z",
+      "scoreProfileVersion": "coding-tooling/repository-score-profile/v1",
+      "definitionFingerprint": null,
+      "provenance": {
+        "producerCommit": "c69c92428eb71ebcb173ba0b58fb148f13c10c04",
+        "workflowRunId": "50694620784",
+        "workflowRunAttempt": 1,
+        "validationTier": "full"
+      },
+      "score": null,
+      "rating": "unavailable",
+      "completeness": "unavailable",
+      "structuralScore": null,
+      "verificationScore": null,
+      "categories": {},
+      "audits": [],
+      "verification": {
+        "status": "error",
+        "score": null,
+        "plannedChecks": 0,
+        "passedChecks": 0,
+        "failedChecks": 0,
+        "errorChecks": 0,
+        "blockedChecks": 0,
+        "missingRequiredCapabilities": 0
+      },
+      "findings": {
+        "active": 0,
+        "suppressed": 0,
+        "verified": 0
+      },
+      "diagnostics": [
+        {
+          "code": "repository-score-failed",
+          "message": "Unknown capability: performance:work"
+        }
+      ],
+      "change": {
+        "priorCommit": "591d93c8bfc2acbaf9721c252bf0a36d5eb10b8e",
+        "scoreDelta": null,
+        "structuralScoreDelta": null,
+        "verification": {
+          "scoreDelta": null,
+          "passedChecksDelta": 0,
+          "failedChecksDelta": 0,
+          "errorChecksDelta": 0,
+          "blockedChecksDelta": 0,
+          "missingRequiredCapabilitiesDelta": 0
+        },
+        "categoryDeltas": [],
+        "auditDeltas": [],
+        "status": "definition-unknown",
+        "comparable": false
+      }
     }
   ]
 }
