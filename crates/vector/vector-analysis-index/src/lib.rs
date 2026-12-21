@@ -14,7 +14,7 @@ use std::fmt;
 use media_core::{DetectError, Result};
 use search_kernels::top_k_by;
 use serde::{Deserialize, Serialize};
-use vector_analysis_core::{metric_distance, DenseVector, VectorMetric};
+use vector_analysis_core::{cosine_similarity, metric_distance, DenseVector, VectorMetric};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 /// Data type for vector record identifier.
@@ -268,20 +268,9 @@ impl VectorSearchIndex {
             }
         }
         top_k_fallible(
-            self.records.iter().map(|record| {
-                work::add(work::Counter::SimilarityEvaluations, 1);
-                work::add(
-                    work::Counter::SimilarityComponents,
-                    record.vector.dimensions(),
-                );
-                let distance =
-                    metric_distance(config.metric, query.as_slice(), record.vector.as_slice())?;
-                Ok(SearchResult {
-                    id: record.id.clone(),
-                    distance,
-                    score: score_from_distance(config.metric, distance),
-                })
-            }),
+            self.records
+                .iter()
+                .map(|record| score_record(config.metric, query.as_slice(), record)),
             config.limit,
             |left, right| {
                 left.distance
@@ -314,12 +303,11 @@ impl VectorSearchIndex {
                     return None;
                 }
                 Some((|| {
-                    let distance =
-                        metric_distance(VectorMetric::Cosine, query, record.vector.as_slice())?;
+                    let score = cosine_similarity(query, record.vector.as_slice())?;
                     Ok(VectorHit {
                         id: record.record_id(),
-                        distance,
-                        score: score_from_distance(VectorMetric::Cosine, distance),
+                        distance: 1.0 - score,
+                        score,
                     })
                 })())
             }),
@@ -373,12 +361,37 @@ fn top_k_fallible<T>(
     .collect()
 }
 
-fn score_from_distance(metric: VectorMetric, distance: f32) -> f32 {
-    match metric {
-        VectorMetric::Cosine => 1.0 - distance,
-        VectorMetric::Dot => -distance,
-        VectorMetric::Euclidean | VectorMetric::Manhattan => 1.0 / (1.0 + distance),
-    }
+fn score_record(
+    metric: VectorMetric,
+    query: &[f32],
+    record: &VectorRecord,
+) -> Result<SearchResult> {
+    work::add(work::Counter::SimilarityEvaluations, 1);
+    work::add(
+        work::Counter::SimilarityComponents,
+        record.vector.dimensions(),
+    );
+    let values = record.vector.as_slice();
+    let (distance, score) = match metric {
+        VectorMetric::Cosine => {
+            // Recovering similarity from a rounded distance loses weak correlations.
+            let score = cosine_similarity(query, values)?;
+            (1.0 - score, score)
+        }
+        VectorMetric::Dot => {
+            let distance = metric_distance(metric, query, values)?;
+            (distance, -distance)
+        }
+        VectorMetric::Euclidean | VectorMetric::Manhattan => {
+            let distance = metric_distance(metric, query, values)?;
+            (distance, 1.0 / (1.0 + distance))
+        }
+    };
+    Ok(SearchResult {
+        id: record.id.clone(),
+        distance,
+        score,
+    })
 }
 
 fn matches_filter(payload: &VectorRecordMetadata, filter: &VectorSearchFilter) -> bool {
@@ -409,6 +422,30 @@ fn invalid_argument(message: impl Into<String>) -> DetectError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_and_filtered_search_preserve_weak_correlations() {
+        let query = DenseVector::new([1.0, 0.0]).unwrap();
+        let tiny = 2_f32.powi(-30);
+        let index = VectorSearchIndex::from_records([VectorRecord::new(
+            "weak",
+            DenseVector::new([tiny, 1.0]).unwrap(),
+        )])
+        .unwrap();
+        let exact = index
+            .search(
+                &query,
+                SearchConfig {
+                    metric: VectorMetric::Cosine,
+                    limit: 1,
+                },
+            )
+            .unwrap();
+        let filtered = index.search_filtered(query.as_slice(), 1, None).unwrap();
+        assert_eq!(exact[0].distance, 1.0);
+        assert_eq!(exact[0].score, tiny);
+        assert_eq!(filtered[0].score, tiny);
+    }
 
     #[test]
     fn searches_nearest_vector() {
