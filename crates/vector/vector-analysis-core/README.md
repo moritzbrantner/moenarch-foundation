@@ -33,8 +33,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 All public metric functions require non-empty finite input slices. Pairwise
 metrics require equal dimensions and return an error for mismatches.
 
-Cosine similarity and L2 normalization reject zero-norm vectors. This avoids
-quietly producing `NaN` or arbitrary similarity scores for degenerate input.
+Cosine similarity and L2 normalization accept every nonzero finite direction,
+including subnormal components. Accumulation uses `f64` before rounding to
+`f32`. Cosine scores stay in `[-1, 1]`. A scalar that rounds to infinity
+returns an error. For example, `[f32::MAX, f32::MAX]` has a valid unit
+direction, but its norm cannot be returned by `l2_norm` or `vector.normalize`,
+which reports the original norm alongside the unit vector.
+
+Extend `tests/finite_metrics.rs` with analytically known directions and
+scales when adding a metric. Widening prevents intermediate exponent
+overflow but does not guarantee exact summation under cancellation.
 
 `mean_vector` and `vector_stats` require a non-empty batch of `DenseVector`
 values with identical dimensions. Statistics are plain arithmetic summaries

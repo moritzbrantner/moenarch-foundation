@@ -46,18 +46,22 @@ impl DenseVector {
         Ok(())
     }
 
-    /// Returns a unit-length copy or fails when the norm is effectively zero.
+    /// Returns a unit-length copy or fails for the zero vector.
     pub fn l2_normalized(&self) -> Result<Self> {
-        let norm = l2_norm(self.as_slice())?;
-        if norm <= f32::EPSILON {
+        self.normalized_with_norm().map(|(unit, _)| unit)
+    }
+
+    fn normalized_with_norm(&self) -> Result<(Self, f64)> {
+        let norm = norm_wide(self.as_slice());
+        if norm == 0.0 {
             return Err(invalid_argument("vector norm must be greater than zero"));
         }
-        Self::new(
-            self.values
-                .iter()
-                .map(|value| value / norm)
-                .collect::<Vec<_>>(),
-        )
+        let values = self
+            .values
+            .iter()
+            .map(|&x| (f64::from(x) / norm) as f32)
+            .collect();
+        Ok((Self { values }, norm))
     }
 }
 
@@ -87,90 +91,117 @@ pub struct VectorStats {
     pub max: Vec<f32>,
 }
 
+// Even the square of the smallest f32 subnormal and the sum of a
+// slice of squared f32::MAX values fit in the exponent range of f64.
+fn norm_wide(values: &[f32]) -> f64 {
+    values
+        .iter()
+        .map(|&x| f64::from(x).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+fn finite_scalar(value: f64) -> Result<f32> {
+    let result = value as f32;
+    if result.is_finite() {
+        Ok(result)
+    } else {
+        Err(invalid_argument(
+            "metric result exceeds the finite f32 range",
+        ))
+    }
+}
+
 /// Computes the dot product for two finite vectors with identical dimensions.
 pub fn dot(left: &[f32], right: &[f32]) -> Result<f32> {
     validate_pair(left, right)?;
-    Ok(left
-        .iter()
-        .zip(right)
-        .map(|(left, right)| left * right)
-        .sum())
+    finite_scalar(
+        left.iter()
+            .zip(right)
+            .map(|(&x, &y)| f64::from(x) * f64::from(y))
+            .sum(),
+    )
 }
 
 /// Computes the Euclidean norm for a non-empty finite vector.
 pub fn l2_norm(values: &[f32]) -> Result<f32> {
     validate_slice(values, "vector")?;
-    Ok(values.iter().map(|value| value * value).sum::<f32>().sqrt())
+    finite_scalar(norm_wide(values))
 }
 
-/// Computes cosine similarity and rejects zero-norm inputs.
+/// Computes cosine similarity in [-1, 1] and rejects zero-norm inputs.
 pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32> {
-    let numerator = dot(left, right)?;
-    let left_norm = l2_norm(left)?;
-    let right_norm = l2_norm(right)?;
-    if left_norm <= f32::EPSILON || right_norm <= f32::EPSILON {
+    validate_pair(left, right)?;
+    let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
+    for (&x, &y) in left.iter().zip(right) {
+        let (x, y) = (f64::from(x), f64::from(y));
+        xy += x * y;
+        xx += x * x;
+        yy += y * y;
+    }
+    if xx == 0.0 || yy == 0.0 {
         return Err(invalid_argument(
             "cosine similarity requires non-zero vectors",
         ));
     }
-    Ok(numerator / (left_norm * right_norm))
+    Ok((xy / (xx * yy).sqrt()).clamp(-1.0, 1.0) as f32)
 }
 
 /// Computes Euclidean distance for two finite vectors with identical dimensions.
 pub fn euclidean_distance(left: &[f32], right: &[f32]) -> Result<f32> {
     validate_pair(left, right)?;
-    Ok(left
-        .iter()
-        .zip(right)
-        .map(|(left, right)| {
-            let diff = left - right;
-            diff * diff
-        })
-        .sum::<f32>()
-        .sqrt())
+    finite_scalar(
+        left.iter()
+            .zip(right)
+            .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+            .sum::<f64>()
+            .sqrt(),
+    )
 }
 
 /// Computes Manhattan distance for two finite vectors with identical dimensions.
 pub fn manhattan_distance(left: &[f32], right: &[f32]) -> Result<f32> {
     validate_pair(left, right)?;
-    Ok(left
-        .iter()
-        .zip(right)
-        .map(|(left, right)| (left - right).abs())
-        .sum())
+    finite_scalar(
+        left.iter()
+            .zip(right)
+            .map(|(&x, &y)| (f64::from(x) - f64::from(y)).abs())
+            .sum(),
+    )
+}
+
+fn column_means(
+    vectors: &[DenseVector],
+    dimensions: usize,
+    mut observe: impl FnMut(usize, f32),
+) -> Vec<f32> {
+    let mut sums = vec![0.0_f64; dimensions];
+    for vector in vectors {
+        for (index, &value) in vector.as_slice().iter().enumerate() {
+            sums[index] += f64::from(value);
+            observe(index, value);
+        }
+    }
+    sums.into_iter()
+        .map(|sum| (sum / vectors.len() as f64) as f32)
+        .collect()
 }
 
 /// Computes the per-dimension arithmetic mean of a non-empty vector batch.
 pub fn mean_vector(vectors: &[DenseVector]) -> Result<DenseVector> {
     let dimensions = validate_vector_set(vectors)?;
-    let mut mean = vec![0.0_f32; dimensions];
-    for vector in vectors {
-        for (index, value) in vector.as_slice().iter().enumerate() {
-            mean[index] += value;
-        }
-    }
-    for value in &mut mean {
-        *value /= vectors.len() as f32;
-    }
-    DenseVector::new(mean)
+    DenseVector::new(column_means(vectors, dimensions, |_, _| {}))
 }
 
 /// Computes per-dimension mean, minimum, and maximum for a vector batch.
 pub fn vector_stats(vectors: &[DenseVector]) -> Result<VectorStats> {
     let dimensions = validate_vector_set(vectors)?;
-    let mut mean = vec![0.0_f32; dimensions];
     let mut min = vectors[0].as_slice().to_vec();
     let mut max = vectors[0].as_slice().to_vec();
-    for vector in vectors {
-        for (index, value) in vector.as_slice().iter().enumerate() {
-            mean[index] += value;
-            min[index] = min[index].min(*value);
-            max[index] = max[index].max(*value);
-        }
-    }
-    for value in &mut mean {
-        *value /= vectors.len() as f32;
-    }
+    let mean = column_means(vectors, dimensions, |index, value| {
+        min[index] = min[index].min(value);
+        max[index] = max[index].max(value);
+    });
     Ok(VectorStats {
         dimensions,
         mean,
@@ -200,7 +231,6 @@ fn validate_vector_set(vectors: &[DenseVector]) -> Result<usize> {
                 "all vectors must have the same dimensions",
             ));
         }
-        vector.validate()?;
     }
     Ok(dimensions)
 }

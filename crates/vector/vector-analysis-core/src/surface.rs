@@ -8,8 +8,7 @@ use runtime_core::{
 use serde::Deserialize;
 
 use crate::{
-    cosine_similarity, dot, euclidean_distance, l2_norm, manhattan_distance, vector_stats,
-    DenseVector, VectorMetric,
+    cosine_similarity, finite_scalar, metric_distance, vector_stats, DenseVector, VectorMetric,
 };
 
 const DEFAULT_PREVIEW: usize = 16;
@@ -137,12 +136,12 @@ fn normalize_value(
     validate_value_count(operation, "values", request.values.len())?;
     let vector = DenseVector::new(request.values)
         .map_err(|error| invalid_request(operation, error.to_string()))?;
-    let norm = l2_norm(vector.as_slice())
+    let (normalized, norm) = vector
+        .normalized_with_norm()
         .map_err(|error| invalid_request(operation, error.to_string()))?;
-    let normalized = vector
-        .l2_normalized()
-        .map_err(|error| invalid_request(operation, error.to_string()))?
-        .into_values();
+    let norm =
+        finite_scalar(norm).map_err(|error| invalid_request(operation, error.to_string()))?;
+    let normalized = normalized.into_values();
     Ok(serde_json::json!({
         "dimensions": normalized.len(),
         "norm": norm,
@@ -161,30 +160,19 @@ fn distance_value(operation: &str, request: DistanceRequest) -> Result<serde_jso
         request.right.len(),
     )?;
     let metric = parse_metric(operation, &request.metric)?;
-    let distance = match metric {
-        VectorMetric::Cosine => {
-            1.0 - cosine_similarity(&request.left, &request.right)
-                .map_err(|error| invalid_request(operation, error.to_string()))?
-        }
-        VectorMetric::Euclidean => euclidean_distance(&request.left, &request.right)
-            .map_err(|error| invalid_request(operation, error.to_string()))?,
-        VectorMetric::Manhattan => manhattan_distance(&request.left, &request.right)
-            .map_err(|error| invalid_request(operation, error.to_string()))?,
-        VectorMetric::Dot => -dot(&request.left, &request.right)
-            .map_err(|error| invalid_request(operation, error.to_string()))?,
+    let mut value = serde_json::json!({"metric": request.metric});
+    let distance = if metric == VectorMetric::Cosine {
+        let similarity = cosine_similarity(&request.left, &request.right)
+            .map_err(|error| invalid_request(operation, error.to_string()))?;
+        value["similarity"] = serde_json::json!(similarity);
+        1.0 - similarity
+    } else {
+        metric_distance(metric, &request.left, &request.right)
+            .map_err(|error| invalid_request(operation, error.to_string()))?
     };
-    let mut value = serde_json::json!({
-        "metric": request.metric,
-        "distance": distance
-    });
-    if metric == VectorMetric::Cosine {
-        value["similarity"] =
-            serde_json::json!(cosine_similarity(&request.left, &request.right)
-                .map_err(|error| invalid_request(operation, error.to_string()))?);
-    }
+    value["distance"] = serde_json::json!(distance);
     if metric == VectorMetric::Dot {
-        value["dot"] = serde_json::json!(dot(&request.left, &request.right)
-            .map_err(|error| invalid_request(operation, error.to_string()))?);
+        value["dot"] = serde_json::json!(-distance);
     }
     Ok(value)
 }
