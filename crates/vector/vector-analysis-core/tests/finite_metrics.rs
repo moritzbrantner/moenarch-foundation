@@ -46,3 +46,27 @@ fn overflowing_scalar_results_are_errors_including_on_the_wire() {
     };
     assert!(run_surface_operation(request).is_err());
 }
+
+#[test]
+fn pair_reductions_reject_invalid_components_even_when_multiplied_by_zero() {
+    for metric in [
+        dot,
+        cosine_similarity,
+        euclidean_distance,
+        manhattan_distance,
+    ] {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let bad = [1.0, invalid];
+            let good = [1.0, 0.0];
+            for (left, right, side) in [(&bad, &good, "left"), (&good, &bad, "right")] {
+                let error = metric(left, right).unwrap_err();
+                assert!(error
+                    .to_string()
+                    .contains(&format!("{side} vector components must be finite")));
+            }
+        }
+        assert!(metric(&[], &[]).is_err());
+        assert!(metric(&[1.0], &[1.0, 2.0]).is_err());
+        assert!(metric(&[1.0, 2.0], &[1.0]).is_err());
+    }
+}

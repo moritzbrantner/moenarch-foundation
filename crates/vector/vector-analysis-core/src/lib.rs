@@ -114,13 +114,13 @@ fn finite_scalar(value: f64) -> Result<f32> {
 
 /// Computes the dot product for two finite vectors with identical dimensions.
 pub fn dot(left: &[f32], right: &[f32]) -> Result<f32> {
-    validate_pair(left, right)?;
-    finite_scalar(
-        left.iter()
-            .zip(right)
-            .map(|(&x, &y)| f64::from(x) * f64::from(y))
-            .sum(),
-    )
+    let value = left
+        .iter()
+        .zip(right)
+        .map(|(&x, &y)| f64::from(x) * f64::from(y))
+        .sum();
+    validate_pair_reduction(left, right, value)?;
+    finite_scalar(value)
 }
 
 /// Computes the Euclidean norm for a non-empty finite vector.
@@ -131,7 +131,6 @@ pub fn l2_norm(values: &[f32]) -> Result<f32> {
 
 /// Computes cosine similarity in [-1, 1] and rejects zero-norm inputs.
 pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32> {
-    validate_pair(left, right)?;
     let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
     for (&x, &y) in left.iter().zip(right) {
         let (x, y) = (f64::from(x), f64::from(y));
@@ -139,6 +138,7 @@ pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32> {
         xx += x * x;
         yy += y * y;
     }
+    validate_pair_reduction(left, right, xy)?;
     if xx == 0.0 || yy == 0.0 {
         return Err(invalid_argument(
             "cosine similarity requires non-zero vectors",
@@ -149,25 +149,25 @@ pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32> {
 
 /// Computes Euclidean distance for two finite vectors with identical dimensions.
 pub fn euclidean_distance(left: &[f32], right: &[f32]) -> Result<f32> {
-    validate_pair(left, right)?;
-    finite_scalar(
-        left.iter()
-            .zip(right)
-            .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
-            .sum::<f64>()
-            .sqrt(),
-    )
+    let value = left
+        .iter()
+        .zip(right)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    validate_pair_reduction(left, right, value)?;
+    finite_scalar(value)
 }
 
 /// Computes Manhattan distance for two finite vectors with identical dimensions.
 pub fn manhattan_distance(left: &[f32], right: &[f32]) -> Result<f32> {
-    validate_pair(left, right)?;
-    finite_scalar(
-        left.iter()
-            .zip(right)
-            .map(|(&x, &y)| (f64::from(x) - f64::from(y)).abs())
-            .sum(),
-    )
+    let value = left
+        .iter()
+        .zip(right)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).abs())
+        .sum();
+    validate_pair_reduction(left, right, value)?;
+    finite_scalar(value)
 }
 
 fn column_means(
@@ -177,8 +177,8 @@ fn column_means(
 ) -> Vec<f32> {
     let mut sums = vec![0.0_f64; dimensions];
     for vector in vectors {
-        for (index, &value) in vector.as_slice().iter().enumerate() {
-            sums[index] += f64::from(value);
+        for (index, (sum, &value)) in sums.iter_mut().zip(vector.as_slice()).enumerate() {
+            *sum += f64::from(value);
             observe(index, value);
         }
     }
@@ -235,7 +235,14 @@ fn validate_vector_set(vectors: &[DenseVector]) -> Result<usize> {
     Ok(dimensions)
 }
 
-fn validate_pair(left: &[f32], right: &[f32]) -> Result<()> {
+// Every component participates in a product or difference. A non-finite
+// operand propagates through the sum (even infinity times zero gives NaN).
+// Check the wide result before clamping or narrowing. Only rescan on error
+// to preserve the original left/right diagnostics, including unmatched tails.
+fn validate_pair_reduction(left: &[f32], right: &[f32], value: f64) -> Result<()> {
+    if !left.is_empty() && left.len() == right.len() && value.is_finite() {
+        return Ok(());
+    }
     validate_slice(left, "left vector")?;
     validate_slice(right, "right vector")?;
     if left.len() != right.len() {
