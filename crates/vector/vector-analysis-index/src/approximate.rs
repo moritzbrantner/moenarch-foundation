@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use media_core::Result;
-use vector_analysis_core::{cosine_similarity, DenseVector};
+use vector_analysis_core::{DenseVector, VectorMetric};
 
 use super::work::{self, Counter};
 use super::{invalid_argument, top_k_fallible, SearchResult, VectorRecord};
@@ -194,14 +194,7 @@ impl CosineLshIndex {
         let results = top_k_fallible(
             candidate_indices.iter().copied().map(|record_index| {
                 let record = &self.records[record_index];
-                work::add(Counter::SimilarityEvaluations, 1);
-                work::add(Counter::SimilarityComponents, record.vector.dimensions());
-                let score = cosine_similarity(query.as_slice(), record.vector.as_slice())?;
-                Ok(SearchResult {
-                    id: record.id.clone(),
-                    distance: 1.0 - score,
-                    score,
-                })
+                super::score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
             |left, right| {
@@ -261,8 +254,8 @@ fn signature(values: &[f32], hash_bits: u8, seed: u64) -> u64 {
         let projection = values
             .iter()
             .enumerate()
-            .map(|(dimension, value)| value * hyperplane_weight(seed, bit, dimension))
-            .sum::<f32>();
+            .map(|(dimension, value)| f64::from(*value) * hyperplane_weight(seed, bit, dimension))
+            .sum::<f64>();
         if projection >= 0.0 {
             signature |= 1u64 << bit;
         }
@@ -270,7 +263,7 @@ fn signature(values: &[f32], hash_bits: u8, seed: u64) -> u64 {
     signature
 }
 
-fn hyperplane_weight(seed: u64, bit: u8, dimension: usize) -> f32 {
+fn hyperplane_weight(seed: u64, bit: u8, dimension: usize) -> f64 {
     let mixed = splitmix64(
         seed ^ (u64::from(bit) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
             ^ (dimension as u64 + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9),
@@ -321,7 +314,6 @@ fn signatures_within_radius(
 mod tests {
     use super::*;
     use crate::{SearchConfig, VectorSearchIndex};
-    use vector_analysis_core::VectorMetric;
 
     fn clustered_vector(cluster: usize, variant: usize) -> DenseVector {
         let mut values = vec![0.0; 32];
@@ -437,6 +429,15 @@ mod tests {
 
         assert!(report.candidate_count <= 24);
         assert_eq!(report.total_record_count, 256);
+    }
+
+    #[test]
+    fn scaling_does_not_change_projection_signs_after_cancellation() {
+        let direction = [1.0, 1.0, -1.0, -1.0, -1.0];
+        let large = direction.map(|x| x * f32::MAX);
+        for seed in 0..16 {
+            assert_eq!(signature(&direction, 64, seed), signature(&large, 64, seed));
+        }
     }
 
     #[test]

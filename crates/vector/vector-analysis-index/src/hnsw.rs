@@ -17,7 +17,7 @@ use std::fmt;
 
 use hnsw_rs::prelude::{DistCosine, Hnsw};
 use media_core::Result;
-use vector_analysis_core::{cosine_similarity, l2_norm, DenseVector};
+use vector_analysis_core::{DenseVector, VectorMetric};
 
 use super::{invalid_argument, top_k_fallible, SearchResult, VectorRecord};
 
@@ -122,11 +122,6 @@ impl CosineHnswIndex {
                 None => dimensions = Some(record.vector.dimensions()),
                 _ => {}
             }
-            if l2_norm(record.vector.as_slice())? <= f32::EPSILON {
-                return Err(invalid_argument(
-                    "cosine HNSW requires non-zero record vectors",
-                ));
-            }
         }
 
         let mut graph = Hnsw::new(
@@ -137,7 +132,9 @@ impl CosineHnswIndex {
             DistCosine {},
         );
         for (record_index, record) in records.iter().enumerate() {
-            graph.insert_slice((record.vector.as_slice(), record_index));
+            // DistCosine accumulates in f32. Only the graph needs unit vectors.
+            let unit = record.vector.l2_normalized()?;
+            graph.insert_slice((unit.as_slice(), record_index));
         }
         graph.set_searching_mode(true);
 
@@ -177,9 +174,7 @@ impl CosineHnswIndex {
                 return Err(invalid_argument("query dimensions must match the index"));
             }
         }
-        if l2_norm(query.as_slice())? <= f32::EPSILON {
-            return Err(invalid_argument("cosine HNSW requires a non-zero query"));
-        }
+        let unit_query = query.l2_normalized()?;
         if self.records.is_empty() {
             return Ok(CosineHnswSearchReport {
                 results: Vec::new(),
@@ -188,9 +183,9 @@ impl CosineHnswIndex {
             });
         }
 
-        let neighbours = self
-            .graph
-            .search(query.as_slice(), config.ef_search, config.ef_search);
+        let neighbours =
+            self.graph
+                .search(unit_query.as_slice(), config.ef_search, config.ef_search);
         let candidate_count = neighbours.len();
         let results = top_k_fallible(
             neighbours.into_iter().map(|neighbour| {
@@ -198,12 +193,7 @@ impl CosineHnswIndex {
                     .records
                     .get(neighbour.d_id)
                     .ok_or_else(|| invalid_argument("HNSW returned an unknown record"))?;
-                let score = cosine_similarity(query.as_slice(), record.vector.as_slice())?;
-                Ok(SearchResult {
-                    id: record.id.clone(),
-                    distance: 1.0 - score,
-                    score,
-                })
+                super::score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
             |left, right| {
@@ -258,7 +248,6 @@ mod tests {
 
     use super::*;
     use crate::{SearchConfig, VectorSearchIndex};
-    use vector_analysis_core::VectorMetric;
 
     fn clustered_vector(cluster: usize, variant: usize) -> DenseVector {
         let mut values = vec![0.0; 32];
@@ -278,6 +267,41 @@ mod tests {
                 })
             })
             .collect()
+    }
+
+    #[test]
+    fn graph_uses_unit_directions_and_preserves_original_records() {
+        let m = f32::MAX;
+        let records = vec![
+            VectorRecord::new("aligned", DenseVector::new([m, m]).unwrap()),
+            VectorRecord::new("opposite", DenseVector::new([-m, -m]).unwrap()),
+        ];
+        let query = DenseVector::new([f32::from_bits(1); 2]).unwrap();
+        let exact = VectorSearchIndex::from_records(records.clone()).unwrap();
+        let index =
+            CosineHnswIndex::from_records(CosineHnswConfig::default(), records.clone()).unwrap();
+        assert_eq!(index.records(), records);
+        let report = index
+            .search(
+                &query,
+                CosineHnswSearchConfig {
+                    limit: 2,
+                    ef_search: 2,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            report.results,
+            exact
+                .search(
+                    &query,
+                    SearchConfig {
+                        metric: VectorMetric::Cosine,
+                        limit: 2
+                    }
+                )
+                .unwrap()
+        );
     }
 
     #[test]

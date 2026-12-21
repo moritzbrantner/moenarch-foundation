@@ -4,6 +4,13 @@ Exact and deterministic approximate in-memory vector search for `moritzbrantner-
 
 The exact `VectorSearchIndex` remains the reference implementation for arbitrary supported metrics. `approximate::CosineLshIndex` adds bounded candidate selection for cosine search using deterministic seeded random-hyperplane LSH; candidates are still ranked with exact cosine similarity. The optional `hnsw` feature adds `hnsw::CosineHnswIndex`, which selects candidates with the external [`hnsw_rs`](https://docs.rs/hnsw_rs) graph and ranks them the same exact way.
 
+Exact, LSH and HNSW searches share candidate scoring. Cosine scores retain
+weak correlations even when the distance rounds to one. Ordering still uses
+distance followed by ID. LSH sums projections in `f64`. HNSW receives unit
+directions for graph construction and queries, while records and final scoring
+use the original vectors. Rebuilding can change approximate candidate sets
+near floating-point ties.
+
 ## Ownership boundary
 
 This crate owns vector records, metric/filter semantics, exact and approximate index policy, result types, and deterministic ID tie-breaking. Generic bounded top-k retention is delegated to `search-kernels` in `moritzbrantner/rust-kernels`; that kernel does not own vector scoring or filtering semantics.
