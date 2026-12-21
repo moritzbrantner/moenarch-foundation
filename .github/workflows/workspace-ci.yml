@@ -196,8 +196,14 @@ jobs:
             -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
             -o Dir::Etc::sourceparts=- \
             install --yes valgrind
-      - name: Install Iai-Callgrind runner
-        run: cargo install iai-callgrind-runner --version 0.16.1 --locked
+      # benchmark-smoke.sh installs the Iai-Callgrind runner each revision's
+      # Cargo.lock requires; share those executables across runs.
+      - name: Cache Iai-Callgrind runners
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/iai-callgrind-runner
+          key: ${{ runner.os }}-${{ runner.arch }}-iai-callgrind-runner-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-iai-callgrind-runner-
       - name: Run deterministic performance smoke
         env:
           PERF_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}

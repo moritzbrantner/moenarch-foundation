@@ -10,6 +10,23 @@ candidate_target_dir="$target_dir/candidate-$(git rev-parse HEAD)"
 measurement_dir="$target_dir/measurements"
 mkdir -p "$artifact_dir" "$target_dir"
 
+# The Iai-Callgrind runner must exactly match the library version a revision
+# locks, so baseline and candidate may need different runners.
+iai_runner_version() {
+  awk '/^name = "iai-callgrind-runner"$/ { getline; gsub(/version = |"/, ""); print; found = 1; exit }
+       END { exit !found }' Cargo.lock 2>/dev/null
+}
+
+use_locked_iai_runner() {
+  local version install_root
+  version="$(iai_runner_version)" || return 0
+  install_root="${IAI_RUNNER_CACHE:-$HOME/.cache/iai-callgrind-runner}/$version"
+  if [[ ! -x "$install_root/bin/iai-callgrind-runner" ]]; then
+    cargo install iai-callgrind-runner --version "$version" --locked --root "$install_root" >&2
+  fi
+  export IAI_CALLGRIND_RUNNER="$install_root/bin/iai-callgrind-runner"
+}
+
 {
   printf 'repository=%s\n' "$(git remote get-url origin 2>/dev/null || printf unknown)"
   printf 'candidate=%s\n' "$(git rev-parse HEAD)"
@@ -23,7 +40,7 @@ mkdir -p "$artifact_dir" "$target_dir"
   rustc -vV
   cargo -V
   valgrind --version
-  printf 'iai-callgrind-runner=%s\n' '0.16.1'
+  printf 'iai-callgrind-runner=%s\n' "$(iai_runner_version || printf none)"
   uname -srm
 } > "$artifact_dir/fingerprint.txt"
 
@@ -74,6 +91,7 @@ for index in "${!packages[@]}"; do
     fi
     (
       cd "$baseline_dir"
+      use_locked_iai_runner
       # Cargo artifacts must never cross source worktrees: checkout timestamps
       # can otherwise make a candidate reuse compiled baseline dependencies.
       CARGO_TARGET_DIR="$baseline_target_dir" IAI_CALLGRIND_HOME="$measurement_dir" \
@@ -85,6 +103,7 @@ for index in "${!packages[@]}"; do
       | tee "$suite_artifacts/baseline.log"
     baseline_args=(--save-baseline=seed)
   fi
+  use_locked_iai_runner
   CARGO_TARGET_DIR="$candidate_target_dir" IAI_CALLGRIND_HOME="$measurement_dir" \
     cargo bench --locked -p "$package" --bench performance_smoke -- "${baseline_args[@]}" \
     2>&1 | tee "$suite_artifacts/candidate.log"
