@@ -68,30 +68,6 @@ fn signal_levels_match_reference_statistics_exhaustively() {
 }
 
 #[test]
-fn interleaved_resampling_is_bit_identical_to_each_channel_alone() {
-    let channels = 3;
-    let samples = (0..channels * 257)
-        .map(|index| (index as f32 * 0.7).sin() * if index % 5 == 0 { -0.0 } else { 1.0 })
-        .collect::<Vec<_>>();
-    for (input, output) in [(48_000, 16_000), (44_100, 48_000), (8_000, 44_100), (3, 2)] {
-        let (input, output) = (SampleRate(input), SampleRate(output));
-        for mode in [InterpolationMode::Nearest, InterpolationMode::Linear] {
-            let interleaved =
-                resample_interleaved(&samples, channels as u16, input, output, mode).unwrap();
-            for channel in 0..channels {
-                let pick = |values: &[f32]| {
-                    let channel = values.iter().skip(channel).step_by(channels);
-                    channel.copied().collect::<Vec<_>>()
-                };
-                let alone = resample_mono(&pick(&samples), input, output, mode).unwrap();
-                let bits = |values: Vec<f32>| values.into_iter().map(f32::to_bits);
-                assert!(bits(pick(&interleaved)).eq(bits(alone)));
-            }
-        }
-    }
-}
-
-#[test]
 fn centered_fir_matches_direct_reference_convolution_exhaustively() {
     let coefficient_sets = [
         vec![1.0],
@@ -132,5 +108,29 @@ fn decibel_conversion_round_trips_representative_amplitudes() {
     for linear in [0.001, 0.01, 0.1, 0.5, 1.0, 2.0, 10.0, 100.0] {
         let db = linear_to_db(linear).unwrap();
         assert_close(db_to_linear(db).unwrap(), linear);
+    }
+}
+
+#[test]
+fn interleaved_resampling_is_bit_identical_to_each_channel_alone() {
+    let channels = 3;
+    let samples = (0..channels * 257)
+        .map(|index| (index as f32 * 0.7).sin() * if index % 5 == 0 { -0.0 } else { 1.0 })
+        .collect::<Vec<_>>();
+    for (input, output) in [(48_000, 16_000), (44_100, 48_000), (8_000, 44_100), (3, 2)] {
+        let (input, output) = (SampleRate(input), SampleRate(output));
+        for mode in [InterpolationMode::Nearest, InterpolationMode::Linear] {
+            let interleaved =
+                resample_interleaved(&samples, channels as u16, input, output, mode).unwrap();
+            for channel in 0..channels {
+                let pick = |values: &[f32]| {
+                    let channel = values.iter().skip(channel).step_by(channels);
+                    channel.copied().collect::<Vec<_>>()
+                };
+                let alone = resample_mono(&pick(&samples), input, output, mode).unwrap();
+                let bits = |values: Vec<f32>| values.into_iter().map(f32::to_bits);
+                assert!(bits(pick(&interleaved)).eq(bits(alone)));
+            }
+        }
     }
 }
