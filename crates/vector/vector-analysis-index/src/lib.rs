@@ -267,17 +267,13 @@ impl VectorSearchIndex {
                 return Err(invalid_argument("query dimensions must match the index"));
             }
         }
-        top_k_fallible(
+        let nearest = nearest_records(
             self.records
                 .iter()
                 .map(|record| score_record(config.metric, query.as_slice(), record)),
             config.limit,
-            |left, right| {
-                left.distance
-                    .total_cmp(&right.distance)
-                    .then_with(|| left.id.cmp(&right.id))
-            },
-        )
+        )?;
+        Ok(nearest.into_iter().map(SearchResult::from).collect())
     }
 
     /// Returns search filtered.
@@ -297,27 +293,30 @@ impl VectorSearchIndex {
             }
         }
 
-        top_k_fallible(
-            self.records.iter().filter_map(|record| {
-                if filter.is_some_and(|filter| !matches_filter(&record.payload, filter)) {
-                    return None;
-                }
-                Some((|| {
+        let nearest = nearest_records(
+            self.records
+                .iter()
+                .filter(|record| {
+                    filter.is_none_or(|filter| matches_filter(&record.payload, filter))
+                })
+                .map(|record| {
                     let score = cosine_similarity(query, record.vector.as_slice())?;
-                    Ok(VectorHit {
-                        id: record.record_id(),
+                    Ok(ScoredRecord {
+                        record,
                         distance: 1.0 - score,
                         score,
                     })
-                })())
-            }),
+                }),
             top_k,
-            |left, right| {
-                left.distance
-                    .total_cmp(&right.distance)
-                    .then_with(|| left.id.cmp(&right.id))
-            },
-        )
+        )?;
+        Ok(nearest
+            .into_iter()
+            .map(|scored| VectorHit {
+                id: scored.record.record_id(),
+                distance: scored.distance,
+                score: scored.score,
+            })
+            .collect())
     }
 }
 
@@ -346,13 +345,33 @@ pub fn assign_nearest_centroids(
     Ok(assignments)
 }
 
-fn top_k_fallible<T>(
-    values: impl IntoIterator<Item = Result<T>>,
+/// A scored candidate that borrows its record, so ranking copies no ids.
+struct ScoredRecord<'a> {
+    record: &'a VectorRecord,
+    distance: f32,
+    score: f32,
+}
+
+impl From<ScoredRecord<'_>> for SearchResult {
+    fn from(scored: ScoredRecord<'_>) -> Self {
+        Self {
+            id: scored.record.id.clone(),
+            distance: scored.distance,
+            score: scored.score,
+        }
+    }
+}
+
+/// Returns the `limit` nearest records, ordered by distance and then id.
+fn nearest_records<'a>(
+    scored: impl IntoIterator<Item = Result<ScoredRecord<'a>>>,
     limit: usize,
-    mut compare: impl FnMut(&T, &T) -> std::cmp::Ordering,
-) -> Result<Vec<T>> {
-    top_k_by(values, limit, |left, right| match (left, right) {
-        (Ok(left), Ok(right)) => compare(left, right),
+) -> Result<Vec<ScoredRecord<'a>>> {
+    top_k_by(scored, limit, |left, right| match (left, right) {
+        (Ok(left), Ok(right)) => left
+            .distance
+            .total_cmp(&right.distance)
+            .then_with(|| left.record.id.cmp(&right.record.id)),
         (Err(_), Err(_)) => std::cmp::Ordering::Equal,
         (Err(_), Ok(_)) => std::cmp::Ordering::Less,
         (Ok(_), Err(_)) => std::cmp::Ordering::Greater,
@@ -361,11 +380,11 @@ fn top_k_fallible<T>(
     .collect()
 }
 
-fn score_record(
+fn score_record<'a>(
     metric: VectorMetric,
     query: &[f32],
-    record: &VectorRecord,
-) -> Result<SearchResult> {
+    record: &'a VectorRecord,
+) -> Result<ScoredRecord<'a>> {
     work::add(work::Counter::SimilarityEvaluations, 1);
     work::add(
         work::Counter::SimilarityComponents,
@@ -387,8 +406,8 @@ fn score_record(
             (distance, 1.0 / (1.0 + distance))
         }
     };
-    Ok(SearchResult {
-        id: record.id.clone(),
+    Ok(ScoredRecord {
+        record,
         distance,
         score,
     })
