@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+use std::borrow::Cow;
+
 pub mod sparse_product;
 pub mod surface;
 use math_linear::{F32Matrix, F32MatrixView, MatrixShape};
@@ -10,6 +12,33 @@ use vector_analysis_core::DenseVector;
 
 fn invalid_argument(message: impl Into<String>) -> DetectError {
     DetectError::InvalidArgument(message.into())
+}
+
+/// Returns one value per distinct index. Stored entries that share an index
+/// mean their sum; without duplicates the stored values are returned as is.
+fn distinct_values<'a>(indices: &[usize], values: &'a [f32]) -> Cow<'a, [f32]> {
+    if indices.is_sorted_by(|left, right| left < right) {
+        return Cow::Borrowed(values);
+    }
+    let mut pairs = indices.iter().zip(values).collect::<Vec<_>>();
+    pairs.sort_by_key(|(index, _)| **index);
+    let distinct = pairs
+        .chunk_by(|left, right| left.0 == right.0)
+        .map(|same_index| same_index.iter().map(|(_, value)| **value).sum())
+        .collect::<Vec<f32>>();
+    if distinct.len() == values.len() {
+        Cow::Borrowed(values)
+    } else {
+        Cow::Owned(distinct)
+    }
+}
+
+fn l2_norm(indices: &[usize], values: &[f32]) -> f32 {
+    distinct_values(indices, values)
+        .iter()
+        .map(|value| value * value)
+        .sum::<f32>()
+        .sqrt()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,18 +191,8 @@ impl SparseVector {
 
     /// Returns cosine similarity.
     pub fn cosine_similarity(&self, other: &Self) -> Result<f32> {
-        let left_norm = self
-            .values
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt();
-        let right_norm = other
-            .values
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt();
+        let left_norm = l2_norm(&self.indices, &self.values);
+        let right_norm = l2_norm(&other.indices, &other.values);
         if left_norm <= f32::EPSILON || right_norm <= f32::EPSILON {
             return Err(invalid_argument(
                 "cosine similarity requires non-zero sparse vectors",
@@ -185,18 +204,16 @@ impl SparseVector {
     /// Returns the L1 norm.
     pub fn l1_norm(&self) -> Result<f32> {
         self.validate()?;
-        Ok(self.values.iter().map(|value| value.abs()).sum())
+        Ok(distinct_values(&self.indices, &self.values)
+            .iter()
+            .map(|value| value.abs())
+            .sum())
     }
 
     /// Returns the L2 norm.
     pub fn l2_norm(&self) -> Result<f32> {
         self.validate()?;
-        Ok(self
-            .values
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt())
+        Ok(l2_norm(&self.indices, &self.values))
     }
 
     /// Scales all sparse values by a finite factor.
@@ -333,12 +350,7 @@ impl SparseVector {
 
     /// Returns normalize l2.
     pub fn normalize_l2(&self) -> Result<Self> {
-        let norm = self
-            .values
-            .iter()
-            .map(|value| value * value)
-            .sum::<f32>()
-            .sqrt();
+        let norm = l2_norm(&self.indices, &self.values);
         if norm <= f32::EPSILON {
             return Err(invalid_argument(
                 "sparse vector norm must be greater than zero",
@@ -355,7 +367,7 @@ impl SparseVector {
     pub fn to_dense(&self) -> Vec<f32> {
         let mut dense = vec![0.0; self.dimensions];
         for (&index, &value) in self.indices.iter().zip(&self.values) {
-            dense[index] = value;
+            dense[index] += value;
         }
         dense
     }
@@ -651,11 +663,7 @@ impl CsrMatrix {
         for row in 0..self.rows {
             let start = self.row_offsets[row];
             let end = self.row_offsets[row + 1];
-            let norm = values[start..end]
-                .iter()
-                .map(|value| value * value)
-                .sum::<f32>()
-                .sqrt();
+            let norm = l2_norm(&self.column_indices[start..end], &values[start..end]);
             if norm > f32::EPSILON {
                 for value in &mut values[start..end] {
                     *value /= norm;
@@ -701,7 +709,7 @@ impl CsrMatrix {
         let mut values = vec![0.0; shape.element_count()?];
         for row in 0..self.rows {
             for index in self.row_offsets[row]..self.row_offsets[row + 1] {
-                values[row * self.cols + self.column_indices[index]] = self.values[index];
+                values[row * self.cols + self.column_indices[index]] += self.values[index];
             }
         }
         F32Matrix::new(shape, values)
@@ -829,6 +837,33 @@ mod tests {
         assert_eq!(vector.values(), &[1.0, 3.0]);
         assert_eq!(vector.dot(&vector).unwrap(), 10.0);
         assert!((vector.cosine_similarity(&vector).unwrap() - 1.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn duplicate_indices_mean_their_sum_in_every_operation() {
+        let duplicated = SparseVector::new(3, vec![1, 0, 1], vec![1.0, 4.0, 2.0]).unwrap();
+        let canonical = duplicated.canonicalized().unwrap();
+
+        assert_eq!(duplicated.to_dense(), canonical.to_dense());
+        assert_eq!(duplicated.l1_norm().unwrap(), 7.0);
+        assert_eq!(duplicated.l2_norm().unwrap(), 5.0);
+        assert_eq!(duplicated.cosine_similarity(&canonical).unwrap(), 1.0);
+        assert_eq!(
+            duplicated.normalize_l2().unwrap().to_dense(),
+            canonical.normalize_l2().unwrap().to_dense()
+        );
+
+        let matrix = CsrMatrix::new(1, 3, vec![0, 3], vec![1, 0, 1], vec![1.0, 4.0, 2.0]).unwrap();
+        assert_eq!(matrix.to_dense_matrix().unwrap().values(), &[4.0, 3.0, 0.0]);
+        assert_eq!(
+            matrix
+                .l2_normalize_rows()
+                .unwrap()
+                .to_dense_matrix()
+                .unwrap()
+                .values(),
+            canonical.normalize_l2().unwrap().to_dense()
+        );
     }
 
     #[test]

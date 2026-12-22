@@ -632,8 +632,14 @@ pub fn signal_levels(samples: &[f32]) -> Result<SignalLevels> {
         .iter()
         .map(|sample| sample.abs())
         .fold(0.0, f32::max);
-    let mean = samples.iter().sum::<f32>() / count as f32;
-    let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>() / count as f32).sqrt();
+    // A running f32 sum stops registering samples after a few minutes of audio.
+    let sum = samples.iter().copied().map(f64::from).sum::<f64>();
+    let square_sum = samples
+        .iter()
+        .map(|&sample| f64::from(sample) * f64::from(sample))
+        .sum::<f64>();
+    let mean = (sum / count as f64) as f32;
+    let rms = (square_sum / count as f64).sqrt() as f32;
     Ok(SignalLevels {
         count,
         peak,

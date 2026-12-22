@@ -12,9 +12,23 @@ fn invalid_argument(message: impl Into<String>) -> DetectError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "UncheckedTensorShape")]
 /// Checked tensor dimensions with a non-zero rank and non-zero extents.
 pub struct TensorShape {
     dims: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct UncheckedTensorShape {
+    dims: Vec<usize>,
+}
+
+impl TryFrom<UncheckedTensorShape> for TensorShape {
+    type Error = DetectError;
+
+    fn try_from(unchecked: UncheckedTensorShape) -> Result<Self> {
+        Self::new(unchecked.dims)
+    }
 }
 
 impl TensorShape {
@@ -74,12 +88,31 @@ impl TensorShape {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "UncheckedF32Tensor")]
 /// Owned finite `f32` tensor values plus optional JSON metadata.
 pub struct F32Tensor {
     shape: TensorShape,
     values: Vec<f32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     metadata: BTreeMap<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct UncheckedF32Tensor {
+    shape: TensorShape,
+    values: Vec<f32>,
+    #[serde(default)]
+    metadata: BTreeMap<String, Value>,
+}
+
+impl TryFrom<UncheckedF32Tensor> for F32Tensor {
+    type Error = DetectError;
+
+    fn try_from(unchecked: UncheckedF32Tensor) -> Result<Self> {
+        let mut tensor = Self::new(unchecked.shape, unchecked.values)?;
+        tensor.metadata = unchecked.metadata;
+        Ok(tensor)
+    }
 }
 
 impl F32Tensor {
@@ -276,6 +309,27 @@ mod tests {
     fn reshape_rejects_changed_element_count() {
         let tensor = F32Tensor::from_dims([1, 4], vec![0.0; 4]).unwrap();
         assert!(tensor.reshape([3, 2]).is_err());
+    }
+
+    #[test]
+    fn deserialization_enforces_constructor_invariants() {
+        let tensor = F32Tensor::from_dims([1, 2], vec![0.25, 0.75])
+            .unwrap()
+            .with_metadata("name", "embedding");
+        let json = serde_json::to_string(&tensor).unwrap();
+        assert_eq!(serde_json::from_str::<F32Tensor>(&json).unwrap(), tensor);
+
+        for invalid in [
+            r#"{"shape":{"dims":[2,2]},"values":[1.0]}"#,
+            r#"{"shape":{"dims":[1]},"values":[1e39]}"#,
+            r#"{"shape":{"dims":[]},"values":[1.0]}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<F32Tensor>(invalid).is_err(),
+                "{invalid}"
+            );
+        }
+        assert!(serde_json::from_str::<TensorShape>(r#"{"dims":[0]}"#).is_err());
     }
 
     #[test]
