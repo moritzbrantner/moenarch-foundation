@@ -588,51 +588,37 @@ pub fn resample_interleaved(
     let output_frames = ((frames as f64) * ratio).round().max(1.0) as usize;
     let spec = ResampleSpec::new(input_rate, output_rate, mode)?;
     let mut output = Vec::with_capacity(output_frames * channels_usize);
+    let frame = |index: usize| &samples[index * channels_usize..][..channels_usize];
+    let last_frame = (frames - 1) as f64;
     for output_frame in 0..output_frames {
-        let position = spec.ratio().source_position_for_output(output_frame);
-        for channel in 0..channels_usize {
-            output.push(interpolate_interleaved_channel(
-                samples,
-                channels_usize,
-                channel,
-                position,
-                mode,
-            )?);
+        // All channels of a frame share one source position. It is finite and
+        // non-negative because both rates are positive.
+        let position = spec
+            .ratio()
+            .source_position_for_output(output_frame)
+            .min(last_frame);
+        match mode {
+            InterpolationMode::Nearest => {
+                output.extend_from_slice(frame(position.round() as usize));
+            }
+            InterpolationMode::Linear => {
+                let left = position as usize;
+                let offset = position - left as f64;
+                if offset == 0.0 {
+                    output.extend_from_slice(frame(left));
+                } else {
+                    let fraction = offset as f32;
+                    output.extend(
+                        frame(left)
+                            .iter()
+                            .zip(frame(left + 1))
+                            .map(|(left, right)| left * (1.0 - fraction) + right * fraction),
+                    );
+                }
+            }
         }
     }
     Ok(output)
-}
-
-fn interpolate_interleaved_channel(
-    samples: &[f32],
-    channels: usize,
-    channel: usize,
-    position: f64,
-    mode: InterpolationMode,
-) -> Result<f32> {
-    if !position.is_finite() || position < 0.0 {
-        return Err(invalid_argument(
-            "interpolation position must be finite and non-negative",
-        ));
-    }
-    let frames = samples.len() / channels;
-    let max_index = frames.saturating_sub(1) as f64;
-    let clamped = position.min(max_index);
-    Ok(match mode {
-        InterpolationMode::Nearest => samples[clamped.round() as usize * channels + channel],
-        InterpolationMode::Linear => {
-            let left = clamped.floor() as usize;
-            let right = clamped.ceil() as usize;
-            if left == right {
-                samples[left * channels + channel]
-            } else {
-                let fraction = (clamped - left as f64) as f32;
-                let left_sample = samples[left * channels + channel];
-                let right_sample = samples[right * channels + channel];
-                left_sample * (1.0 - fraction) + right_sample * fraction
-            }
-        }
-    })
 }
 
 /// Computes peak, RMS, mean, and DC offset for a finite mono signal.

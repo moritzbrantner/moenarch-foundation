@@ -4,7 +4,7 @@ use media_core::Result;
 use vector_analysis_core::{DenseVector, VectorMetric};
 
 use super::work::{self, Counter};
-use super::{invalid_argument, top_k_fallible, SearchResult, VectorRecord};
+use super::{invalid_argument, nearest_records, SearchResult, VectorRecord};
 
 const DEFAULT_SEED: u64 = 0x6a09_e667_f3bc_c909;
 
@@ -191,21 +191,16 @@ impl CosineLshIndex {
             }
         }
 
-        let results = top_k_fallible(
+        let nearest = nearest_records(
             candidate_indices.iter().copied().map(|record_index| {
                 let record = &self.records[record_index];
                 super::score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
-            |left, right| {
-                left.distance
-                    .total_cmp(&right.distance)
-                    .then_with(|| left.id.cmp(&right.id))
-            },
         )?;
 
         Ok(CosineLshSearchReport {
-            results,
+            results: nearest.into_iter().map(SearchResult::from).collect(),
             candidate_count: candidate_indices.len(),
             probed_bucket_count,
             total_record_count: self.records.len(),
