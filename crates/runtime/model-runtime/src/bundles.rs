@@ -150,7 +150,12 @@ impl ModelBundleStore {
             validate_remote_path(remote_path)?;
         }
         if manifest_path.exists() && !self.overwrite {
-            return ModelBundle::load(manifest_path);
+            match ModelBundle::load(&manifest_path) {
+                // An undecodable manifest describes nothing, so the bundle is
+                // rebuilt. Returning the error would block every later download.
+                Err(ModelRuntimeError::Source(_)) => {}
+                loaded => return loaded,
+            }
         }
         // Invalidate an existing bundle before touching its files so an
         // interrupted overwrite (cancellation or I/O failure) never leaves a
@@ -181,16 +186,11 @@ impl ModelBundleStore {
                 Err(err) if err.kind() == ErrorKind::NotFound => {}
                 Err(err) => return Err(err.into()),
             }
-            let source_metadata = fs::symlink_metadata(source_path)?;
-            let linked = !source_metadata.file_type().is_symlink()
-                && fs::hard_link(source_path, &destination_path).is_ok();
-            if !linked {
-                let source_for_copy = if source_metadata.file_type().is_symlink() {
-                    fs::canonicalize(source_path)?
-                } else {
-                    source_path.clone()
-                };
-                fs::copy(source_for_copy, &destination_path)?;
+            // The Hugging Face cache exposes files as relative symlinks. Link
+            // the file behind them, because the symlink itself would dangle.
+            let source_file = fs::canonicalize(source_path)?;
+            if fs::hard_link(&source_file, &destination_path).is_err() {
+                fs::copy(&source_file, &destination_path)?;
             }
 
             let size_bytes = fs::metadata(&destination_path)?.len();
@@ -216,7 +216,10 @@ impl ModelBundleStore {
         let encoded = serde_json::to_vec_pretty(&manifest).map_err(|err| {
             ModelRuntimeError::Source(format!("failed to encode model manifest: {err}"))
         })?;
-        fs::write(&manifest_path, encoded)?;
+        // Rename into place so readers never see a partially written manifest.
+        let partial_path = bundle_root.join("manifest.json.partial");
+        fs::write(&partial_path, encoded)?;
+        fs::rename(&partial_path, &manifest_path)?;
 
         Ok(ModelBundle {
             root: bundle_root,
