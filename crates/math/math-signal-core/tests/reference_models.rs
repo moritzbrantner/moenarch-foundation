@@ -1,6 +1,6 @@
 use math_signal_core::{
-    apply_fir_mono, db_to_linear, linear_to_db, resample_mono, signal_levels, FirKernel1d,
-    InterpolationMode, SampleRate,
+    apply_fir_mono, db_to_linear, linear_to_db, resample_interleaved, resample_mono, signal_levels,
+    FirKernel1d, InterpolationMode, SampleRate,
 };
 
 const VALUES: [f32; 3] = [-1.0, 0.0, 1.0];
@@ -63,6 +63,30 @@ fn signal_levels_match_reference_statistics_exhaustively() {
             assert_close(levels.mean, mean);
             assert_close(levels.dc_offset, mean);
             assert_close(levels.rms, rms);
+        }
+    }
+}
+
+#[test]
+fn interleaved_resampling_is_bit_identical_to_each_channel_alone() {
+    let channels = 3;
+    let samples = (0..channels * 257)
+        .map(|index| (index as f32 * 0.7).sin() * if index % 5 == 0 { -0.0 } else { 1.0 })
+        .collect::<Vec<_>>();
+    for (input, output) in [(48_000, 16_000), (44_100, 48_000), (8_000, 44_100), (3, 2)] {
+        let (input, output) = (SampleRate(input), SampleRate(output));
+        for mode in [InterpolationMode::Nearest, InterpolationMode::Linear] {
+            let interleaved =
+                resample_interleaved(&samples, channels as u16, input, output, mode).unwrap();
+            for channel in 0..channels {
+                let pick = |values: &[f32]| {
+                    let channel = values.iter().skip(channel).step_by(channels);
+                    channel.copied().collect::<Vec<_>>()
+                };
+                let alone = resample_mono(&pick(&samples), input, output, mode).unwrap();
+                let bits = |values: Vec<f32>| values.into_iter().map(f32::to_bits);
+                assert!(bits(pick(&interleaved)).eq(bits(alone)));
+            }
         }
     }
 }
