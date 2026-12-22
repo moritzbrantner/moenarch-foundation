@@ -1234,6 +1234,7 @@ pub mod cli {
 pub mod server {
     use std::io::{self, BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
 
     use super::{
         parse_surface_error, Diagnostic, DiagnosticSeverity, OperationId, PackageSurface,
@@ -1266,9 +1267,39 @@ pub mod server {
         surface_provider: fn() -> PackageSurface,
         runner: fn(SurfaceRequest) -> Result<SurfaceResponse, String>,
     ) -> io::Result<()> {
-        let listener = TcpListener::bind(addr)?;
+        serve_connections(
+            TcpListener::bind(addr)?,
+            READ_TIMEOUT,
+            metadata,
+            surface_provider,
+            runner,
+        )
+    }
+
+    /// Connections are served one at a time, so a silent client must not hold
+    /// the server longer than this.
+    const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+    fn serve_connections(
+        listener: TcpListener,
+        read_timeout: Duration,
+        metadata: ServerAdapterMetadata,
+        surface_provider: fn() -> PackageSurface,
+        runner: fn(SurfaceRequest) -> Result<SurfaceResponse, String>,
+    ) -> io::Result<()> {
         for stream in listener.incoming() {
-            handle_stream(stream?, metadata, surface_provider, runner)?;
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => continue,
+                Err(error) => return Err(error),
+            };
+            // A connection failure concerns one client, not the server.
+            let served = stream
+                .set_read_timeout(Some(read_timeout))
+                .and_then(|()| handle_stream(stream, metadata, surface_provider, runner));
+            if let Err(error) = served {
+                eprintln!("dropped connection: {error}");
+            }
         }
         Ok(())
     }
@@ -1504,7 +1535,7 @@ pub mod server {
         let mut request_line = String::new();
         reader.read_line(&mut request_line)?;
 
-        let mut content_length = 0usize;
+        let mut content_length = 0u64;
         loop {
             let mut header = String::new();
             reader.read_line(&mut header)?;
@@ -1519,9 +1550,11 @@ pub mod server {
             }
         }
 
-        let mut body = vec![0; content_length];
-        if content_length > 0 {
-            reader.read_exact(&mut body)?;
+        // Grow with the received bytes; the declared length is client-controlled.
+        let mut body = Vec::new();
+        reader.take(content_length).read_to_end(&mut body)?;
+        if (body.len() as u64) < content_length {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
         let body = String::from_utf8_lossy(&body);
 
@@ -1555,6 +1588,84 @@ pub mod server {
             response.body.len(),
             response.body
         )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::net::Shutdown;
+
+        use super::*;
+        use crate::RuntimeCapabilities;
+
+        const METADATA: ServerAdapterMetadata = ServerAdapterMetadata {
+            library_crate: "demo",
+            surface_kind: "server",
+            library_import: "demo",
+            cli_package: "demo-cli",
+            app_package: "demo-app",
+            wasm_package: "demo-wasm",
+        };
+
+        fn surface() -> PackageSurface {
+            PackageSurface {
+                library: "demo".to_string(),
+                version: "0.1.0".to_string(),
+                capabilities: RuntimeCapabilities::pure_rust(),
+                operations: Vec::new(),
+            }
+        }
+
+        fn exchange(addr: std::net::SocketAddr, request: &[u8]) -> io::Result<String> {
+            let mut stream = TcpStream::connect(addr)?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            stream.write_all(request)?;
+            stream.shutdown(Shutdown::Write)?;
+            let mut response = String::new();
+            stream.read_to_string(&mut response)?;
+            Ok(response)
+        }
+
+        fn start(read_timeout: Duration) -> std::net::SocketAddr {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            std::thread::spawn(move || {
+                serve_connections(listener, read_timeout, METADATA, surface, |_| {
+                    Err("unused".to_string())
+                })
+            });
+            addr
+        }
+
+        #[test]
+        fn silent_client_does_not_block_other_clients() {
+            let addr = start(Duration::from_millis(50));
+            let _silent = TcpStream::connect(addr).unwrap();
+
+            let health = exchange(addr, b"GET /health HTTP/1.1\r\n\r\n").unwrap();
+            assert!(health.starts_with("HTTP/1.1 200 OK"), "{health:?}");
+        }
+
+        #[test]
+        fn faulty_clients_do_not_stop_the_server() {
+            for faulty in [
+                &b"POST /api/run HTTP/1.1\r\nContent-Length: 10\r\n\r\n{}"[..],
+                &b"POST /api/run HTTP/1.1\r\nContent-Length: 18446744073709551615\r\n\r\n{}"[..],
+                &b"GET /health HTTP/1.1\r\nX-Name: \xff\r\n\r\n"[..],
+            ] {
+                let addr = start(READ_TIMEOUT);
+
+                // The faulty exchange itself may be answered or dropped.
+                let _ = exchange(addr, faulty);
+
+                let request = String::from_utf8_lossy(faulty);
+                let health = exchange(addr, b"GET /health HTTP/1.1\r\n\r\n")
+                    .unwrap_or_else(|error| panic!("server died after {request:?}: {error}"));
+                assert!(
+                    health.starts_with("HTTP/1.1 200 OK"),
+                    "server died after {request:?}: {health:?}"
+                );
+            }
+        }
     }
 }
 
