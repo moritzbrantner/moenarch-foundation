@@ -436,6 +436,62 @@ fn cancellation_during_download_skips_bundle_materialization() {
 }
 
 #[test]
+fn truncated_manifest_is_replaced_by_the_next_download() {
+    let temp = tempdir().unwrap();
+    let spec = ModelSpec::new("owner/model", ModelTask::TextEmbedding)
+        .revision("v1")
+        .file("config.json");
+    let options = ModelBundleResolveOptions {
+        bundle_root: temp.path().join("bundles"),
+        ..ModelBundleResolveOptions::default()
+    };
+    let fake = FakeDownloader {
+        root: temp.path().join("cache"),
+    };
+    let bundle = resolve_or_download_bundle_with_downloader(&spec, &options, fake.clone()).unwrap();
+    // A crash or a full disk while the manifest was being written.
+    std::fs::write(bundle.manifest_path(), b"{\"schema_version\":").unwrap();
+
+    let recovered = resolve_or_download_bundle_with_downloader(&spec, &options, fake).unwrap();
+
+    assert_eq!(recovered.manifest, bundle.manifest);
+    assert_eq!(
+        ModelBundle::load(bundle.manifest_path()).unwrap().manifest,
+        bundle.manifest
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_cache_files_are_linked_instead_of_copied() {
+    use std::os::unix::fs::{symlink, MetadataExt};
+
+    // The Hugging Face cache exposes every snapshot file as a relative symlink
+    // to a content-addressed blob.
+    let temp = tempdir().unwrap();
+    let blob = temp.path().join("blobs/abc");
+    let snapshot = temp.path().join("snapshots/v1/model.onnx");
+    std::fs::create_dir_all(blob.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
+    std::fs::write(&blob, b"weights").unwrap();
+    symlink("../../blobs/abc", &snapshot).unwrap();
+    let downloaded = DownloadedModel {
+        spec: ModelSpec::new("owner/model", ModelTask::TextEmbedding)
+            .revision("v1")
+            .file("model.onnx"),
+        files: BTreeMap::from([("model.onnx".to_string(), snapshot)]),
+    };
+
+    let bundle = ModelBundleStore::new(temp.path().join("bundles"))
+        .materialize(&downloaded)
+        .unwrap();
+
+    let materialized = std::fs::symlink_metadata(bundle.file_path("model.onnx").unwrap()).unwrap();
+    assert!(materialized.is_file());
+    assert_eq!(materialized.ino(), std::fs::metadata(&blob).unwrap().ino());
+}
+
+#[test]
 fn interrupted_overwrite_invalidates_existing_bundle_manifest() {
     let temp = tempdir().unwrap();
     let spec = ModelSpec::new("owner/model", ModelTask::TextEmbedding)
