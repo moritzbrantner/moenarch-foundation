@@ -68,6 +68,18 @@ fn signal_levels_match_reference_statistics_exhaustively() {
 }
 
 #[test]
+fn signal_levels_stay_accurate_for_long_and_large_signals() {
+    // Six minutes at 48 kHz: a running f32 sum is by then too coarse to
+    // register each sample correctly.
+    let levels = signal_levels(&vec![0.7; 6 * 60 * 48_000]).unwrap();
+    assert_close(levels.mean, 0.7);
+    assert_close(levels.rms, 0.7);
+
+    // The squares exceed f32::MAX although the RMS is representable.
+    assert_eq!(signal_levels(&[2.0e19, -2.0e19]).unwrap().rms, 2.0e19);
+}
+
+#[test]
 fn centered_fir_matches_direct_reference_convolution_exhaustively() {
     let coefficient_sets = [
         vec![1.0],
