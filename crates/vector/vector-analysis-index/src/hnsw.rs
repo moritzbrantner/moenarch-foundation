@@ -19,7 +19,7 @@ use hnsw_rs::prelude::{DistCosine, Hnsw};
 use media_core::Result;
 use vector_analysis_core::{DenseVector, VectorMetric};
 
-use super::{invalid_argument, top_k_fallible, SearchResult, VectorRecord};
+use super::{invalid_argument, nearest_records, SearchResult, VectorRecord};
 
 /// `hnsw_rs` aborts the process above this connection count, so it is
 /// validated here instead.
@@ -187,7 +187,7 @@ impl CosineHnswIndex {
             self.graph
                 .search(unit_query.as_slice(), config.ef_search, config.ef_search);
         let candidate_count = neighbours.len();
-        let results = top_k_fallible(
+        let nearest = nearest_records(
             neighbours.into_iter().map(|neighbour| {
                 let record = self
                     .records
@@ -196,15 +196,10 @@ impl CosineHnswIndex {
                 super::score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
-            |left, right| {
-                left.distance
-                    .total_cmp(&right.distance)
-                    .then_with(|| left.id.cmp(&right.id))
-            },
         )?;
 
         Ok(CosineHnswSearchReport {
-            results,
+            results: nearest.into_iter().map(SearchResult::from).collect(),
             candidate_count,
             total_record_count: self.records.len(),
         })
