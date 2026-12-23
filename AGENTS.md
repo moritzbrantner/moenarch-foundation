@@ -43,3 +43,11 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
 For release-oriented work, package every public crate with `cargo package -p <name> --locked` and follow `docs/RELEASE_CHECKLIST.md`. Never weaken checks or report unrun evidence as passing.
+
+## Shared conventions
+
+`conventions.json` selects this repository's modules from
+[`coding-agent-conventions`](https://github.com/moritzbrantner/coding-agent-conventions).
+No copy is kept here: read the current rules that cover your change at the source,
+or list them with `coding-tooling conventions resolve`. This file wins where they
+conflict.
