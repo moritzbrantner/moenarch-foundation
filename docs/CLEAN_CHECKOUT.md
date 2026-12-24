@@ -42,7 +42,7 @@ inventory rules, it fails when:
 
 ## Clean-checkout verification
 
-A fresh clone needs only the pinned Rust toolchain (`rust-toolchain.toml`),
+A fresh clone needs only the Rust toolchain that `rust-toolchain.toml` selects,
 Python 3.11 or newer, Git, and crates.io access for the first fetch. No sibling
 repository and no source-development declaration is read:
 
@@ -67,6 +67,22 @@ release-plan checks, the script unit tests, formatting, and the
 Both examples are declared with `test = true`, so ordinary
 `cargo test --workspace` also runs them. `coding-tooling repository contract
 --root . --execute` runs the same bootstrap in a disposable clone.
+
+## Agent environment
+
+`scripts/check-agent-readiness.sh` runs before implementation starts. It checks
+three things: `coding-tooling` verifies the semantic environment fingerprint,
+the locked Cargo metadata resolves, and the filesystem of the Cargo target
+directory has enough free space.
+
+- The free-space floor is 8 GiB. `AGENT_MIN_FREE_GIB` raises it for a larger
+  workload, or lowers it for a deliberately constrained environment. Do not
+  lower it to hide a full build filesystem.
+- `CODING_TOOLING_DIR` names a `coding-tooling` checkout when the command is not
+  installed. The default is the sibling directory.
+- Keep the cache paths declared in `.repository-environment.toml` between runs.
+  Do not put the Cargo target directory on a disposable or quota-limited
+  filesystem when a persistent workspace is available.
 
 ## Separate verification modes
 

@@ -10,25 +10,9 @@ authority for its checked package inventory. Historical copies in
 competing package source. This ownership statement grants no publication
 authority; the destination-local gates below remain mandatory.
 
-Issue #110 and the release-control setup issue authorize no publication.
-`docs/repository-split/release-plan.json` remains an exact non-publishing
-bootstrap inventory: every package retains its source version, `publish` is
-false, tags are absent, and `release_issue` is null.
-
-The draft Harness profile has one required bootstrap-only structural audit for
-setup issue #3 and PR #5. Capture the ignored external-requirements bundle and
-run:
-
-```bash
-python3 scripts/repository_split.py --harness-audit \
-  --base-ref fa25668b2598be34d6c86de2234961969cebfb9b
-```
-
-Record the exact candidate head and valid audit result on the pull request.
-This structural result is non-authoritative and does not replace the recurring
-`release-gate.toml` checks. Because the profile remains draft and the reviewed
-base is bootstrap-specific, the command is deliberately not a recurring Agent
-Loop or CI gate; do not substitute `origin/main` or a moving placeholder.
+`docs/repository-split/release-plan.json` is a non-publishing inventory of the
+extraction: `publish` is false for every package, tags are absent, and
+`release_issue` is null. Neither it nor any issue about it authorizes a release.
 
 ## Destination-local authorization
 
@@ -49,8 +33,8 @@ issue and head bindings fails before external access.
 
 ## Exact manifest
 
-Release manifests are checked as `releases/*.toml`. Setup deliberately creates
-no manifest. A future manifest uses schema v1:
+Release manifests are checked as `releases/*.toml`. The manifests already there
+are records of finished releases. A manifest uses schema v1:
 
 ```toml
 schema_version = 1
@@ -87,64 +71,7 @@ reviewed for that issue even after the recurring repository gate changes.
 explicitly removes consumer verification. Declared consumer commands run again
 before publication. Unknown fields fail closed.
 
-## Restructuring-first wave 2
-
-Destination issue #13 authorizes preparation of only
-`moenarch-graph-analysis-core`, `moenarch-math-statistics`, and
-`moenarch-dense-data` at 0.1.0. Its deliberate verification gate is Cargo
-metadata, exact manifest/dependency/order validation, and locked package
-archives for those three crates. It does not run or claim workspace, unit,
-integration, consumer, Clippy, documentation, or all-package suites.
-
-The publisher still enforces a clean exact head, destination-local issue and
-manifest binding, registry-safe exact dependency requirements, registry
-absence or immutable checksum/non-yanked agreement, idempotent dependency-order
-resume, and tags fixed to `source_sha`. Preparation alone does not authorize an
-effect: while another release owns crates.io capacity, issue #13 must remain
-without `release:approved` and without exact control-head authorization.
-
-## Audio contracts release preparation
-
-Destination issue #17 prepares only `moenarch-audio-contracts` 0.1.0. Its
-deliberately reduced gate is Cargo metadata, exact manifest/dependency
-validation, and one locked `crates-io` package archive for that crate. It does
-not run or claim workspace, unit, integration, consumer, Clippy,
-documentation, build, or all-package evidence. The publisher retains the
-clean-head, destination-local authority, exact dependency, immutable registry,
-idempotent resume, checksum, and source-tag safeguards described below.
-That reviewed preparation gate remains pinned to issue #17; it is not the
-recurring verification gate for ordinary source work. Any later publication also
-requires the current repository-wide recurring gate to pass on the exact head.
-
-This preparation is ordered after foundation wave 2 issue #13. The audio
-contracts PR may be reviewed while wave 2 is pending, but it must not merge or
-publish until issue #13 has published. Because the audio source/control pair is
-exact-head-bound, rebase it after wave 2 if that merge changes either commit.
-Keep issue #17 unapproved and without control-head authorization until that
-ordering requirement and the shared crates.io-capacity constraint are clear.
-
-## Media-core 0.2 wave
-
-Destination issue #143 prepares the breaking `moenarch-media-core` 0.2.0
-change (`DetectError::ModelRequired`, `DetectError` now `#[non_exhaustive]`)
-and re-releases at 0.2.0 every published crate whose public API exposes
-media-core's `DetectError`/`Result` through its exact pin. Its contract is
-`releases/media-core-model-required.toml` with the current recurring
-`release-gate.toml` gate, the
-`scripts/check_media_core_0_2_candidate_consumer.sh` candidate consumer, and a
-locked package listing for every wave crate. Unpublished `moenarch-math-probability`
-and the CLI/server/WASM adapters follow the new pins without a release.
-
-`moenarch-graph-analysis-core` requires `graph-kernels = "=0.1.0"` and
-`moenarch-vector-analysis-index`/`moenarch-math-sparse-data` require
-`search-kernels = "=0.1.0"`. All three kernel crates (`collection-kernels`,
-`graph-kernels`, and `search-kernels`) were published from `rust-kernels`
-`9bbbc71e1d5d2a76e14034a5a06d78767303d14e`. Foundation's workspace and
-candidate-consumer fixture resolve these exact registry versions without Git
-source overrides. The `moenarch-priority-queue` compatibility facade also
-resolves `collection-kernels = "=0.1.0"` from the registry. The release checker
-and publisher still reject registry-absent
-dependencies hidden behind any future workspace patch before publication.
+## Source commit and control commit
 
 The source and manifest use two commits to avoid a self-referential commit
 hash: first commit the exact release source, then add only the release manifest

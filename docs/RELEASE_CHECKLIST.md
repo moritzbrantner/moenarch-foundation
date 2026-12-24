@@ -1,10 +1,10 @@
 # Release checklist
 
-The bootstrap plan and release-control setup are non-publishing. Do not run
-`cargo publish`, create a release manifest, tag, release, or change package
-versions under either setup authorization.
+This checklist authorizes nothing by itself. Without an assigned release task,
+do not create a release manifest or change package versions. Without the
+complete authorization of steps 1 to 3, do not publish, tag, or release.
 
-For a future authorized release:
+For a release:
 
 1. Use a separate open release issue in this destination repository. Review
    its exact `releases/*.toml` manifest and only then apply `release:approved`.
@@ -18,10 +18,8 @@ For a future authorized release:
    publication, preserve both commits and authorize the exact post-merge head;
    do not squash or rebase away the `source_sha` ancestry and manifest-only diff.
 4. Require a clean exact commit and run the ordered repository-wide
-   `release-gate.toml` verification. Release issues #13 and #17 retain the exact
-   reduced preparation gates recorded in their manifests, but those historical
-   issue contracts do not replace the recurring exact-head gate for ordinary
-   work or a later publication receipt. The structural package gate and
+   `release-gate.toml` verification. A reduced gate recorded in the manifest of an
+   earlier release does not replace it. The structural package gate and
    publisher use reviewed local patches for the exact candidate closure before
    publication; the publisher never passes those patches to `cargo publish`.
 5. Run every manifest-declared candidate consumer check before publication.
@@ -40,11 +38,4 @@ For a future authorized release:
 9. Run isolated registry-only consumer checks and retain historical
    `rust-packages` compatibility/provenance source until every separately
    authorized destination, compatibility, rollback, and consumer gate passes.
-   Its continued presence does not retain release authority there. Wave 2
-   publication does not itself claim those checks.
-
-The issue #17 preparation PR is strictly ordered after foundation wave 2 issue
-#13. It may open for review, but must not merge or publish until wave 2 has
-published and shared crates.io capacity is available. Rebase and rebuild the
-source/control pair if that ordering changes either exact commit; never reuse
-stale issue authorization.
+   Its continued presence does not retain release authority there.

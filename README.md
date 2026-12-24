@@ -31,16 +31,10 @@ bash scripts/check-clean-checkout.sh
 ## Local verification
 
 ```bash
-cargo metadata --format-version 1 --no-deps
-python3 scripts/check_repository_boundaries.py --check
-python3 scripts/check_release_plan.py --check docs/repository-split/release-plan.json
-python3 -m unittest discover -s scripts -p 'test_*.py'
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo test --workspace --no-default-features
-cargo doc --workspace --no-deps
-python3 scripts/check_release_plan.py --package-all docs/repository-split/release-plan.json
+bash scripts/check-fast.sh
 ```
+
+This is the inner loop. The full gate that CI and releases use is the command
+list in [`release-gate.toml`](release-gate.toml).
 
 Ownership does not itself authorize publication. Publishing, tagging, or removing historical source still requires the destination-local release manifest/gates and the exact task authority described in [docs/AGENT_DRIVEN_RELEASES.md](docs/AGENT_DRIVEN_RELEASES.md).
