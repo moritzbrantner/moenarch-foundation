@@ -332,6 +332,25 @@ impl ModelBundle {
             .map(|file| self.root.join(&file.local_path))
     }
 
+    /// Local paths of the files whose remote path has `extension`, ordered by remote path.
+    ///
+    /// `extension` is compared exactly, without a leading dot. Like
+    /// [`Self::file_path`], this reads only the manifest and does not check that
+    /// the files exist.
+    pub fn files_with_extension(&self, extension: &str) -> Vec<PathBuf> {
+        self.manifest
+            .files
+            .iter()
+            .filter(|(remote_path, _)| {
+                Path::new(remote_path)
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    == Some(extension)
+            })
+            .map(|(_, file)| self.root.join(&file.local_path))
+            .collect()
+    }
+
     /// Returns model-owned artifact references for the files in this bundle.
     pub fn artifacts(&self) -> Vec<ModelArtifactRef> {
         self.manifest

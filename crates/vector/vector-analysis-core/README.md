@@ -6,6 +6,7 @@ Dense vector validation and metrics for `moritzbrantner-video-analysis`.
 
 - Finite non-empty `f32` vectors
 - Dot product, L2 norm, cosine similarity, Euclidean distance, and Manhattan distance
+- `softmax` for classification logits
 - Batch mean/min/max summaries for same-dimension vector sets
 - Metric dispatch helper for ranking-oriented callers
 
