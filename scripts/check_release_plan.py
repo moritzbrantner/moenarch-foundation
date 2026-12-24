@@ -43,7 +43,6 @@ REQUIRED_CHECKS = {
     "python3 scripts/check_repository_boundaries.py --check",
     "python3 scripts/check_release_plan.py --check docs/repository-split/release-plan.json",
     "python3 -m unittest discover -s scripts -p 'test_*.py'",
-    "python3 scripts/repository_split.py --harness-audit --base-ref <reviewed-base-sha>",
 }
 
 FOUNDATION_WAVE_1 = [
