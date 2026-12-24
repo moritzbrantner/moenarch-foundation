@@ -19,7 +19,9 @@ use hnsw_rs::prelude::{DistCosine, Hnsw};
 use media_core::Result;
 use vector_analysis_core::{DenseVector, VectorMetric};
 
-use super::{invalid_argument, nearest_records, SearchResult, VectorRecord};
+use crate::error::invalid_argument;
+use crate::search::{nearest_records, score_record};
+use crate::{SearchResult, VectorRecord};
 
 /// `hnsw_rs` aborts the process above this connection count, so it is
 /// validated here instead.
@@ -193,7 +195,7 @@ impl CosineHnswIndex {
                     .records
                     .get(neighbour.d_id)
                     .ok_or_else(|| invalid_argument("HNSW returned an unknown record"))?;
-                super::score_record(VectorMetric::Cosine, query.as_slice(), record)
+                score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
         )?;

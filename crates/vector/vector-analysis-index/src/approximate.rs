@@ -4,7 +4,9 @@ use media_core::Result;
 use vector_analysis_core::{DenseVector, VectorMetric};
 
 use super::work::{self, Counter};
-use super::{invalid_argument, nearest_records, SearchResult, VectorRecord};
+use crate::error::invalid_argument;
+use crate::search::{nearest_records, score_record};
+use crate::{SearchResult, VectorRecord};
 
 const DEFAULT_SEED: u64 = 0x6a09_e667_f3bc_c909;
 
@@ -194,7 +196,7 @@ impl CosineLshIndex {
         let nearest = nearest_records(
             candidate_indices.iter().copied().map(|record_index| {
                 let record = &self.records[record_index];
-                super::score_record(VectorMetric::Cosine, query.as_slice(), record)
+                score_record(VectorMetric::Cosine, query.as_slice(), record)
             }),
             config.limit,
         )?;
