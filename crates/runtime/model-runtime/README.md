@@ -22,6 +22,13 @@ Default surface operations are deterministic and planning-only. They do not
 download models, spawn background jobs, run native inference, execute external
 commands, write files, or access the network.
 
+## Local Hugging Face Cache
+
+`hugging_face_hub_cache` returns the hub cache this process shares with other
+tools, and `hugging_face_model_dirs` lists where a model may lie under a cache
+root, best match first. Both only read; use them for cache-only runs instead of
+rebuilding the cache layout in a capability crate.
+
 ## Local ONNX Defaults
 
 `moritzbrantner-model-runtime` owns materialization for the server-only local
