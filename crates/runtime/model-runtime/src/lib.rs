@@ -7,6 +7,8 @@ mod bundles;
 mod conformance;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
+#[cfg(not(target_arch = "wasm32"))]
+mod hub_cache;
 mod predictions;
 mod presets;
 mod spec;
@@ -18,6 +20,8 @@ pub use bundles::*;
 pub use conformance::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use download::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use hub_cache::*;
 pub use predictions::*;
 pub use presets::*;
 pub use spec::*;
