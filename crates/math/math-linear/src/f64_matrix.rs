@@ -1,6 +1,7 @@
 use std::convert::TryFrom;
 
-use crate::{invalid_argument, F32Matrix, MatrixLayout, MatrixShape};
+use crate::error::invalid_argument;
+use crate::{F32Matrix, MatrixLayout, MatrixShape};
 use media_core::{DetectError, Result};
 use numbers_core::{checked_f64_to_f32, is_finite_f64_slice};
 

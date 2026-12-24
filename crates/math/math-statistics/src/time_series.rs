@@ -5,10 +5,11 @@
 //! Means and variances are computed over the overlapping slices, so lag zero is
 //! exactly equivalent to the crate's existing covariance/correlation contracts.
 
-use super::{
-    correlation, covariance, invalid_argument, validate_pair, validate_series,
-    variance_denominator, Result, VarianceMode,
-};
+use media_core::Result;
+
+use crate::pairwise::{correlation, covariance};
+use crate::series::{variance_denominator, VarianceMode};
+use crate::validate::{invalid_argument, validate_pair, validate_series};
 
 /// Returns autocovariance for one non-negative lag.
 ///
