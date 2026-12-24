@@ -38,10 +38,8 @@ byte-identical copy:
 - `Cargo.lock` was regenerated for this destination-only workspace. Its package
   graph and checksums therefore intentionally differ from the monolith lockfile.
 - `README.md`, `AGENTS.md`, `CONTEXT.md`, this provenance record,
-  `.github/workflows/workspace-ci.yml`, and `.harness/**` were authored for the
-  destination.
-- `.gitignore` began as a copy and was adapted with destination Harness receipt
-  and Python bytecode exclusions.
+  and `.github/workflows/workspace-ci.yml` were authored for the destination.
+- `.gitignore` began as a copy and was adapted with Python bytecode exclusions.
 - `docs/adr/0012-capability-repository-split-and-agent-releases.md`,
   `docs/AGENT_DRIVEN_RELEASES.md`, and `docs/RELEASE_CHECKLIST.md` were adapted
   to the foundation-only, non-publishing bootstrap contract.
@@ -66,13 +64,6 @@ additional notice file existed in the literal extraction scope. No Bun/npm
 packages, generated build output, vendored projects, external media, or source
 history were copied.
 
-The draft Harness profile was detected from the empty destination before
-mutation and audited after authoring. Its exact-base structural audit is a
-required bootstrap check, but remains non-authoritative; targeted and full
-Harness runs are optional until maintainers explicitly activate the profile.
-Harness evidence does not imply that Cargo checks ran or replace the
-issue-required repository checks as handoff authority.
-
-The Harness profile binds the source issue and parent PRD as external
-requirements. Their bodies and digests are captured only in ignored local
-verification state; private requirement bodies are not committed.
+The bootstrap also had a draft verification profile in `.harness/`. It described
+only the audio-contracts release, was never activated, and was removed on
+2026-12-24 by owner decision. Git history keeps it.

@@ -199,13 +199,9 @@ class ReleasePlanTests(unittest.TestCase):
         errors = self.errors(plan)
         self.assertTrue(any("complete bootstrap gate set" in error for error in errors), errors)
 
-    def test_required_checks_include_validator_tests_and_exact_base_harness_audit(self) -> None:
+    def test_required_checks_include_validator_tests(self) -> None:
         self.assertIn(
             "python3 -m unittest discover -s scripts -p 'test_*.py'",
-            self.plan["required_checks"],
-        )
-        self.assertIn(
-            "python3 scripts/repository_split.py --harness-audit --base-ref <reviewed-base-sha>",
             self.plan["required_checks"],
         )
 

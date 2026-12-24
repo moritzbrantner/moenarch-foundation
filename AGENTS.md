@@ -39,8 +39,6 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 Before handing over a pull request, run `bash scripts/check-fast.sh`. It is not merge or release evidence: the commands in `release-gate.toml` and the workspace CI are. For release work, also package every public crate with `cargo package -p <name> --locked`. Never weaken a check or report one you did not run as passing.
 
-The `.harness/` profile is a draft. Its runs are optional and prove nothing until the maintainers activate it.
-
 ## Shared conventions
 
 `conventions.json` selects modules from [`coding-agent-conventions`](https://github.com/moritzbrantner/coding-agent-conventions). No copy is kept here: read the rules that cover your change at the source, or list them with `coding-tooling conventions resolve`. This file wins where they conflict.
