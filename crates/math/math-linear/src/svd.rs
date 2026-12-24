@@ -1,4 +1,5 @@
-use crate::{invalid_argument, F32Matrix, F64Matrix, F64MatrixView, MatrixShape};
+use crate::error::invalid_argument;
+use crate::{F32Matrix, F64Matrix, F64MatrixView, MatrixShape};
 use media_core::{DetectError, Result};
 
 const DEFAULT_SVD_SWEEPS: usize = 64;

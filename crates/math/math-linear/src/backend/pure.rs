@@ -1,4 +1,5 @@
-use crate::{invalid_argument, F32MatrixView, LuDecomposition, MatrixShape};
+use crate::error::invalid_argument;
+use crate::{F32MatrixView, LuDecomposition, MatrixShape};
 use media_core::Result;
 
 pub(crate) fn pivot_tolerance(values: &[f32]) -> f32 {

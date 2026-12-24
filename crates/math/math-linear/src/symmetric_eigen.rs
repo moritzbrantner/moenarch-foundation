@@ -1,6 +1,7 @@
 //! Deterministic eigendecomposition for finite real symmetric matrices.
 
-use crate::{invalid_argument, F32Matrix, F64Matrix, F64MatrixView, MatrixShape};
+use crate::error::invalid_argument;
+use crate::{F32Matrix, F64Matrix, F64MatrixView, MatrixShape};
 use media_core::Result;
 use numbers_core::checked_f64_to_f32;
 
