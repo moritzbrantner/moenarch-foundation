@@ -121,6 +121,9 @@ fn element_type_from_ort(ty: ort::value::TensorElementType) -> Option<OnnxTensor
     }
 }
 
+/// Names this crate in ONNX Runtime logs.
+pub(crate) const RUNTIME_NAME: &str = "moenarch-runtime-onnx";
+
 /// The process-wide ONNX Runtime environment that every session is built in.
 pub(crate) fn onnx_environment() -> Result<&'static ort::environment::Environment> {
     static ENVIRONMENT: std::sync::OnceLock<ort::environment::Environment> =
@@ -133,7 +136,7 @@ pub(crate) fn onnx_environment() -> Result<&'static ort::environment::Environmen
     // rc.12 deadlocked there instead, because building the load error re-entered `api()`.
     let environment = ort::init_from(onnx_runtime_library_path())
         .map_err(runtime_load_error)?
-        .with_name("moenarch-runtime-onnx")
+        .with_name(RUNTIME_NAME)
         .build()
         .map_err(ort_error)?;
     Ok(ENVIRONMENT.get_or_init(|| environment))

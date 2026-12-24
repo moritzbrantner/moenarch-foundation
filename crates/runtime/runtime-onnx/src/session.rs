@@ -14,6 +14,7 @@ use {
     crate::environment::OnnxRuntimeLoadMode,
     crate::ort_backend::{
         extract_tensor_value, onnx_environment, ort_error, session_metadata, shape_to_i64,
+        RUNTIME_NAME,
     },
     crate::tensor::OnnxTensorValue,
     std::sync::Mutex,
@@ -146,9 +147,7 @@ fn from_file_impl(
         builder = builder.with_log_verbosity(verbosity).map_err(ort_error)?;
     }
     if diagnostics.enabled {
-        builder = builder
-            .with_log_id("video-analysis-speaker-embedding")
-            .map_err(ort_error)?;
+        builder = builder.with_log_id(RUNTIME_NAME).map_err(ort_error)?;
     }
     if let Some(path) = &diagnostics.optimized_model_path {
         builder = builder.with_optimized_model_path(path).map_err(ort_error)?;
