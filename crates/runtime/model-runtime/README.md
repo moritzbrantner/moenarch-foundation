@@ -22,6 +22,12 @@ Default surface operations are deterministic and planning-only. They do not
 download models, spawn background jobs, run native inference, execute external
 commands, write files, or access the network.
 
+## Bundle Files
+
+`ModelBundle::file_path` finds one file by its remote path, and
+`ModelBundle::files_with_extension` lists all files of one kind in remote-path
+order. Use them instead of filtering the manifest in a capability crate.
+
 ## Local Hugging Face Cache
 
 `hugging_face_hub_cache` returns the hub cache this process shares with other
