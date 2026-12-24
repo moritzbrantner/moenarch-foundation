@@ -97,15 +97,7 @@ pub fn from_file_cpu_single_threaded(path: impl AsRef<Path>) -> Result<OnnxSessi
 pub fn from_file_cpu_single_threaded_with_diagnostics(
     path: impl AsRef<Path>,
 ) -> Result<OnnxSession> {
-    from_file_impl(
-        path.as_ref(),
-        OnnxSessionOptions {
-            graph_optimization: OnnxGraphOptimization::Disable,
-            execution_provider: OnnxExecutionProvider::Cpu,
-        },
-        true,
-        SessionLoadDiagnostics::from_env()?,
-    )
+    from_file_cpu_single_threaded(path)
 }
 
 #[cfg_attr(not(feature = "onnxruntime"), allow(dead_code))]
