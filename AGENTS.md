@@ -1,40 +1,35 @@
 # Agent instructions
 
-This repository contains 60 domain-neutral Rust packages. Read `CONTEXT.md`, `docs/PROVENANCE.md`, the ADR, ownership map, and release plan before changing package boundaries or release metadata.
+Domain-neutral Rust packages for the Moenarch repositories. Read `CONTEXT.md` first. Before you change a package boundary or release metadata, also read `docs/PROVENANCE.md`, ADR 0012, the ownership map and the release plan in `docs/repository-split/`.
 
-## Agent startup and local loop
+## Start
 
-- On a fresh machine or after the declared toolchain/environment contract changes, run `bash scripts/codex-environment.sh setup`. Use `maintenance` for an existing environment when dependency state changes.
-- Before starting implementation, run `bash scripts/check-agent-readiness.sh`. It verifies the semantic environment fingerprint through `coding-tooling`, checks locked Cargo metadata, and requires enough free space for the Cargo target directory before an agent spends model time.
-- The default free-space floor is 8 GiB. `AGENT_MIN_FREE_GIB` may be raised for a larger workload or lowered only for a deliberately constrained environment; do not lower it to mask an exhausted build filesystem.
-- Preserve the cache paths declared in `.repository-environment.toml` across agent runs. Do not put the Cargo target directory on a disposable or quota-constrained filesystem when a persistent workspace is available.
-- During implementation, run the narrowest relevant package/test command first. Before ordinary PR handoff, run `bash scripts/check-fast.sh`.
-- `scripts/check-fast.sh` is an inner-loop gate, not merge or release evidence. The commands in `release-gate.toml` and the exhaustive workspace CI remain authoritative for final handoff and release-oriented work.
+- Fresh machine, or a changed toolchain or environment contract: `bash scripts/codex-environment.sh setup`. Existing environment with changed dependencies: the same script with `maintenance`.
+- Before implementation: `bash scripts/check-agent-readiness.sh`. [docs/CLEAN_CHECKOUT.md](docs/CLEAN_CHECKOUT.md#agent-environment) explains its disk floor and the cache paths.
 
 ## Boundaries
 
-- Keep foundation independent of every capability repository.
-- Ordinary feature work is source-first. Do not publish crates, bump package versions, create tags, or start a release train merely to unblock a downstream consumer.
-- Downstream consumers may validate exact foundation source revisions through their committed source-development declarations before registry releases exist. For private cross-repository work, prefer local-only source mode with an exact sibling `moenarch-foundation` checkout/worktree owned by the outer coding workspace.
-- Do not add repository secrets, personal access tokens, or authenticated Git fallback merely so hosted CI can reproduce an ordinary private multi-repository source workspace.
-- Do not add path dependencies that escape this checkout or Git dependencies on moving branches into committed package manifests.
-- Keep CLI/server/WASM adapters with their wrapped libraries until a separate usage and semver decision authorizes removal.
-- Do not add Bun/npm surfaces here.
-- Keep package versions stable during source-development work when compatibility permits; a dedicated release change owns version bumps and registry publication.
-- Registry-only consumer verification is release evidence; it is not required before exact source-mode implementation evidence is useful.
-- Do not publish, tag, release, or remove source from `rust-packages` without an exact release issue and validated publishing manifest.
-- Release authorization must be an open issue in this repository carrying
-  `release:approved` and bound by one checked manifest to the exact source head
-  and exact publication/control head. Cross-repository issues are dependency
-  records, not publication authority.
-- The `.harness/` profile is draft. Its structural audit is required for this
-  bootstrap, but remains non-authoritative; targeted and full Harness runs are
-  optional until maintainers explicitly activate the profile. The
-  issue-required repository checks remain the handoff authority.
+- Foundation depends on no capability, product or application repository. `rust-kernels` is the only upstream. Manifests contain no path that leaves this checkout and no Git dependency on a moving branch.
+- CLI, server and WASM adapters stay thin and stay with the library they wrap. Removing one needs its own usage and semver decision.
+- No Bun or npm surfaces here.
+- A helper that several capability repositories copy belongs here once the copies agree. Differences in behaviour or error type are a decision for the owner, not something to smooth over.
+
+## Code
+
+- `lib.rs` of a library holds the module list and the public re-exports. Code lives in a module named after what it owns, and the re-export at the crate root is the public path.
+- `surface.rs` is the JSON adapter: it parses requests, calls the library and shapes responses. Algorithms do not go into that file.
+- These crates are published. A public path, trait impl, feature, serde name, error text or wasm32 availability changes only with a deliberate semver decision. Moving numerical code must not change evaluation order.
+- Only `runtime-onnx/src/environment.rs` reads the ONNX Runtime environment variables. The crate README lists them.
+
+## Source development and releases
+
+- Ordinary work is source-first: consumers can validate an exact source revision before a release exists, and that evidence does not need registry verification. [docs/SOURCE_DEVELOPMENT.md](docs/SOURCE_DEVELOPMENT.md) has the setup. Do not add secrets, personal access tokens or an authenticated Git fallback so that hosted CI can reproduce a private workspace.
+- Never publish, tag, release, bump a version or delete source from `rust-packages` to unblock a consumer. Version bumps belong to a dedicated release change.
+- Publishing, tagging, releasing or removing that source needs all of this: an open issue **in this repository** with the label `release:approved`, and one checked manifest bound to the exact source head and the exact control head. An issue in another repository is a dependency record and authorizes nothing. Owning a package authorizes nothing either. Follow [docs/AGENT_DRIVEN_RELEASES.md](docs/AGENT_DRIVEN_RELEASES.md) and [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
 ## Checks
 
-Run the narrowest relevant Cargo check during development, then the issue-required workspace checks. Always run:
+Run the narrowest relevant package test while you work. Always run:
 
 ```bash
 python3 scripts/check_repository_boundaries.py --check
@@ -42,12 +37,10 @@ python3 scripts/check_release_plan.py --check docs/repository-split/release-plan
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
-For release-oriented work, package every public crate with `cargo package -p <name> --locked` and follow `docs/RELEASE_CHECKLIST.md`. Never weaken checks or report unrun evidence as passing.
+Before handing over a pull request, run `bash scripts/check-fast.sh`. It is not merge or release evidence: the commands in `release-gate.toml` and the workspace CI are. For release work, also package every public crate with `cargo package -p <name> --locked`. Never weaken a check or report one you did not run as passing.
+
+The `.harness/` profile is a draft. Its runs are optional and prove nothing until the maintainers activate it.
 
 ## Shared conventions
 
-`conventions.json` selects this repository's modules from
-[`coding-agent-conventions`](https://github.com/moritzbrantner/coding-agent-conventions).
-No copy is kept here: read the current rules that cover your change at the source,
-or list them with `coding-tooling conventions resolve`. This file wins where they
-conflict.
+`conventions.json` selects modules from [`coding-agent-conventions`](https://github.com/moritzbrantner/coding-agent-conventions). No copy is kept here: read the rules that cover your change at the source, or list them with `coding-tooling conventions resolve`. This file wins where they conflict.
