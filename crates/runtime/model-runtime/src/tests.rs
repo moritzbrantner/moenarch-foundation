@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use tempfile::tempdir;
 
 use crate::{
     resolve_or_download_bundle_with_downloader, DownloadedModel, HuggingFaceModelSpec, ModelBundle,
-    ModelBundleResolveOptions, ModelBundleStore, ModelDownloader, ModelFileRequest, ModelPreset,
-    ModelRuntimeBackend, ModelSource, ModelSpec, ModelTask, RawPrediction,
+    ModelBundleFile, ModelBundleManifest, ModelBundleResolveOptions, ModelBundleStore,
+    ModelDownloader, ModelFileRequest, ModelPreset, ModelRuntimeBackend, ModelSource, ModelSpec,
+    ModelTask, RawPrediction,
 };
 
 #[derive(Debug, Clone)]
@@ -77,6 +79,55 @@ fn model_bundle_store_materializes_generic_manifest() {
 
     let loaded = ModelBundle::load(bundle.manifest_path()).unwrap();
     assert_eq!(loaded.manifest, bundle.manifest);
+}
+
+#[test]
+fn bundle_files_are_selected_by_exact_extension_in_remote_path_order() {
+    let files = [
+        "tokenizer.json",
+        "onnx/model_quantized.onnx",
+        "model.onnx",
+        "onnx/model.onnx",
+        "model.ONNX",
+        "model.onnx.data",
+        "onnx",
+        ".onnx",
+    ];
+    let bundle = ModelBundle {
+        root: PathBuf::from("bundle"),
+        manifest: ModelBundleManifest {
+            schema_version: 1,
+            name: "fixture".to_string(),
+            repo_id: "owner/fixture".to_string(),
+            revision: "main".to_string(),
+            task: ModelTask::TextClassification,
+            files: files
+                .iter()
+                .enumerate()
+                .map(|(index, remote_path)| {
+                    (
+                        remote_path.to_string(),
+                        ModelBundleFile {
+                            remote_path: remote_path.to_string(),
+                            local_path: format!("files/{index}"),
+                            size_bytes: 0,
+                        },
+                    )
+                })
+                .collect(),
+        },
+    };
+
+    assert_eq!(
+        bundle.files_with_extension("onnx"),
+        [
+            bundle.file_path("model.onnx").unwrap(),
+            bundle.file_path("onnx/model.onnx").unwrap(),
+            bundle.file_path("onnx/model_quantized.onnx").unwrap(),
+        ]
+    );
+    assert!(bundle.files_with_extension(".onnx").is_empty());
+    assert!(bundle.files_with_extension("safetensors").is_empty());
 }
 
 #[test]

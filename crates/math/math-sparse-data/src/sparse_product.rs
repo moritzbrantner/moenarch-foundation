@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use super::{invalid_argument, CsrMatrix, Result};
+use media_core::Result;
+
+use crate::error::invalid_argument;
+use crate::CsrMatrix;
 
 /// Observable structural work performed by sparse matrix multiplication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

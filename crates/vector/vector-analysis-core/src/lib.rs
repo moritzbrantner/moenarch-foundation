@@ -129,6 +129,31 @@ pub fn l2_norm(values: &[f32]) -> Result<f32> {
     finite_scalar(norm_wide(values))
 }
 
+/// Turns classification logits into probabilities that sum to one.
+///
+/// The largest logit is subtracted first, so large logits do not overflow.
+/// Unlike the metrics in this crate, this does not reject its input: empty
+/// logits give an empty result, and logits that cannot be normalized (any NaN or
+/// positive infinity, or nothing but negative infinity) give all zeros.
+pub fn softmax(logits: &[f32]) -> Vec<f32> {
+    if logits.is_empty() {
+        return Vec::new();
+    }
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let mut probabilities = logits
+        .iter()
+        .map(|value| (value - max).exp())
+        .collect::<Vec<_>>();
+    let total = probabilities.iter().sum::<f32>();
+    if total <= f32::EPSILON || !total.is_finite() {
+        return vec![0.0; logits.len()];
+    }
+    for probability in &mut probabilities {
+        *probability /= total;
+    }
+    probabilities
+}
+
 /// Computes cosine similarity in [-1, 1] and rejects zero-norm inputs.
 pub fn cosine_similarity(left: &[f32], right: &[f32]) -> Result<f32> {
     let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
@@ -270,6 +295,25 @@ fn invalid_argument(message: impl Into<String>) -> DetectError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn softmax_normalizes_logits_in_input_order() {
+        let scores = softmax(&[1.0, 3.0, 2.0]);
+        assert!((scores.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        assert!(scores[1] > scores[2] && scores[2] > scores[0]);
+
+        assert_eq!(softmax(&[7.0]), [1.0]);
+        assert_eq!(softmax(&[1.0e30, 1.0e30]), [0.5, 0.5]);
+        assert_eq!(softmax(&[0.0, f32::NEG_INFINITY]), [1.0, 0.0]);
+    }
+
+    #[test]
+    fn softmax_reports_unusable_logits_as_zeros() {
+        assert!(softmax(&[]).is_empty());
+        assert_eq!(softmax(&[1.0, f32::NAN]), [0.0, 0.0]);
+        assert_eq!(softmax(&[1.0, f32::INFINITY]), [0.0, 0.0]);
+        assert_eq!(softmax(&[f32::NEG_INFINITY; 2]), [0.0, 0.0]);
+    }
 
     #[test]
     fn computes_cosine_similarity() {
