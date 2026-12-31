@@ -56,7 +56,12 @@ impl HuggingFaceDownloader {
         self
     }
 
-    /// Returns token.
+    /// Sets the Hugging Face token to authenticate with.
+    ///
+    /// Without it the downloader uses the login stored on this machine, if
+    /// there is one: the `token` file that `huggingface-cli login` writes to
+    /// `HF_HOME` (`~/.cache/huggingface` by default). That token is then sent
+    /// with every download, including downloads of public models.
     pub fn token(mut self, value: impl Into<String>) -> Self {
         self.token = Some(value.into());
         self
@@ -72,6 +77,22 @@ impl HuggingFaceDownloader {
     pub fn max_retries(mut self, value: usize) -> Self {
         self.max_retries = value;
         self
+    }
+
+    /// Applies this downloader's options to a builder that already holds what
+    /// the environment provides, the stored login among them.
+    fn configure(&self, builder: ApiBuilder) -> ApiBuilder {
+        let mut builder = builder
+            .with_progress(self.progress)
+            .with_retries(self.max_retries)
+            .with_user_agent("video-analysis", env!("CARGO_PKG_VERSION"));
+        if let Some(cache_dir) = &self.cache_dir {
+            builder = builder.with_cache_dir(cache_dir.clone());
+        }
+        match &self.token {
+            Some(token) => builder.with_token(Some(token.clone())),
+            None => builder,
+        }
     }
 
     /// Returns download.
@@ -92,16 +113,8 @@ impl HuggingFaceDownloader {
             ));
         }
 
-        let mut builder = ApiBuilder::from_env()
-            .with_progress(self.progress)
-            .with_retries(self.max_retries)
-            .with_user_agent("video-analysis", env!("CARGO_PKG_VERSION"));
-        if let Some(cache_dir) = &self.cache_dir {
-            builder = builder.with_cache_dir(cache_dir.clone());
-        }
-        builder = builder.with_token(self.token.clone());
-
-        let api = builder
+        let api = self
+            .configure(ApiBuilder::from_env())
             .build()
             .map_err(|err| ModelRuntimeError::Source(format!("huggingface api error: {err}")))?;
         let repo = api.repo(Repo::with_revision(
@@ -205,5 +218,108 @@ impl ModelDownloader for HuggingFaceDownloader {
         cancellation: Option<&CancellationToken>,
     ) -> Result<DownloadedModel> {
         self.download_cancellable(spec, cancellation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use hf_hub::Cache;
+
+    use super::*;
+
+    /// Runs one download against a local server and returns the
+    /// `Authorization` header the server received.
+    ///
+    /// `stored_login` is written where `huggingface-cli login` stores its
+    /// token: the `token` file next to the `hub` cache directory, which is
+    /// what `ApiBuilder::from_env` reads from `HF_HOME`.
+    fn authorization_sent(
+        downloader: HuggingFaceDownloader,
+        stored_login: Option<&str>,
+    ) -> Option<String> {
+        let home = tempfile::tempdir().expect("temporary Hugging Face home");
+        if let Some(token) = stored_login {
+            std::fs::write(home.path().join("token"), token).expect("stored token");
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local server");
+        let endpoint = format!("http://{}", listener.local_addr().expect("server address"));
+        listener.set_nonblocking(true).expect("non-blocking server");
+        let server = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+                    Err(error) => panic!("no request reached the local server: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).expect("blocking stream");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .expect("read timeout");
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut chunk).expect("request");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .expect("response");
+            String::from_utf8(request).expect("request is text")
+        });
+
+        let builder =
+            ApiBuilder::from_cache(Cache::new(home.path().join("hub"))).with_endpoint(endpoint);
+        let api = downloader
+            .progress(false)
+            .configure(builder)
+            .build()
+            .expect("api");
+        api.model("owner/model".to_string())
+            .get("config.json")
+            .expect_err("the local server answers 404");
+
+        let request = server.join().expect("server thread");
+        request.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("authorization")
+                .then(|| value.trim().to_string())
+        })
+    }
+
+    #[test]
+    fn stored_login_is_sent_when_no_token_is_given() {
+        assert_eq!(
+            authorization_sent(HuggingFaceDownloader::new(), Some("stored-login\n")),
+            Some("Bearer stored-login".to_string())
+        );
+    }
+
+    #[test]
+    fn explicit_token_wins_over_stored_login() {
+        assert_eq!(
+            authorization_sent(
+                HuggingFaceDownloader::new().token("explicit"),
+                Some("stored-login\n")
+            ),
+            Some("Bearer explicit".to_string())
+        );
+    }
+
+    #[test]
+    fn no_credentials_are_sent_without_token_or_stored_login() {
+        assert_eq!(authorization_sent(HuggingFaceDownloader::new(), None), None);
     }
 }
