@@ -60,6 +60,18 @@ fn main() -> Result<()> {
 }
 ```
 
+## Finished Jobs
+
+`JobTracker::new()` keeps every job with its events and log entries until it is
+removed, so a service that runs one tracker for a long time has to choose how
+long finished jobs stay visible:
+
+- `JobTracker::remove(&id)` stops tracking a finished job and returns its last
+  snapshot. It refuses a job that has not finished.
+- `JobTracker::with_finished_job_limit(n)` keeps the `n` jobs that finished
+  last and removes older ones whenever a job finishes. Queued, running and
+  cancelling jobs are never removed and do not count.
+
 ## Timestamps
 
 Timestamps (`JobLogEntry::timestamp`, `JobEvent::timestamp`,

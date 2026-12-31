@@ -35,6 +35,16 @@ tools, and `hugging_face_model_dirs` lists where a model may lie under a cache
 root, best match first. Both only read; use them for cache-only runs instead of
 rebuilding the cache layout in a capability crate.
 
+## Hugging Face Login
+
+`HuggingFaceDownloader` authenticates with the token given to it
+(`HuggingFaceDownloader::token`, `ModelBundleResolveOptions::hf_token`). Without
+one it uses the login stored by `huggingface-cli login`, the `token` file in
+`HF_HOME` (`~/.cache/huggingface` by default), so gated models work on a machine
+that is logged in. The stored token is then sent with every download, including
+downloads of public models, and a stored token that has expired or been revoked
+makes those fail too: log in again or delete the file.
+
 ## Local ONNX Defaults
 
 `moritzbrantner-model-runtime` owns materialization for the server-only local

@@ -247,7 +247,12 @@ pub struct ModelBundleResolveOptions {
     pub auto_download: bool,
     /// Whether downloads should report progress.
     pub download_progress: bool,
-    /// Optional Hugging Face token.
+    /// Hugging Face token to authenticate with.
+    ///
+    /// `None` uses the login stored on this machine, if there is one: the
+    /// `token` file that `huggingface-cli login` writes to `HF_HOME`
+    /// (`~/.cache/huggingface` by default). That token is then sent with
+    /// every download, including downloads of public models.
     pub hf_token: Option<String>,
     /// Optional Hugging Face cache directory.
     pub cache_dir: Option<PathBuf>,
